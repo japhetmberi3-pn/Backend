@@ -237,6 +237,12 @@ Route::middleware(['auth:sanctum', 'last.seen'])->group(function () {
         [ConversationController::class, 'sellers']
     );
 
+    // Liste des clients (vendeurs et admins uniquement)
+    Route::get(
+        '/clients',
+        [ConversationController::class, 'clients']
+    );
+
     // Liste des conversations
     Route::get(
         '/conversations',

@@ -549,6 +549,49 @@ class ConversationController extends Controller
     }
 
     /**
+     * Retourne la liste des clients
+     * (réservé aux vendeurs et administrateurs).
+     */
+    public function clients(Request $request)
+    {
+        if (!in_array($request->user()->role, ['vendeur', 'admin'], true)) {
+            return response()->json(
+                ['message' => 'Accès non autorisé.'],
+                403
+            );
+        }
+
+        $clients = User::where(
+            'role',
+            'client'
+        )
+            ->select(
+                'id',
+                'name',
+                'email',
+                'role',
+                'profile_photo'
+            )
+            ->get();
+
+        $clients->each(
+            function ($client) {
+                $client->profile_photo_url =
+                    $client->profile_photo
+                        ? asset(
+                            'storage/' .
+                            $client->profile_photo
+                        )
+                        : null;
+            }
+        );
+
+        return response()->json(
+            $clients
+        );
+    }
+
+    /**
      * Masque la conversation uniquement
      * pour l'utilisateur connecté.
      *
