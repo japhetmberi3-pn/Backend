@@ -2,165 +2,134 @@
 
 namespace Tests\Feature;
 
-use App\Models\Product;
-use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Tests\CreatesShopData;
 use Tests\TestCase;
 
 class ProductControllerTest extends TestCase
 {
-    use RefreshDatabase;
+    use RefreshDatabase, CreatesShopData;
 
-    public function test_un_utilisateur_peut_creer_un_produit(): void
+    public function test_un_vendeur_peut_creer_un_produit_dans_sa_boutique(): void
     {
-        $user = User::factory()->create();
+        $seller = $this->seller();
 
-        $response = $this->actingAs($user, 'sanctum')
+        $this->actingAs($seller, 'sanctum')
             ->postJson('/api/products', [
                 'name' => 'Ordinateur HP',
                 'description' => 'Ordinateur portable HP',
                 'price' => 500000,
                 'stock' => 10,
-            ]);
-
-        $response->assertStatus(201)
-            ->assertJson([
-                'message' => 'Produit créé avec succès.',
-                'product' => [
-                    'name' => 'Ordinateur HP',
-                    'description' => 'Ordinateur portable HP',
-                    'price' => 500000,
-                    'stock' => 10,
-                ],
-            ]);
+            ])
+            ->assertCreated()
+            ->assertJsonPath('message', 'Produit créé avec succès.')
+            ->assertJsonPath('product.name', 'Ordinateur HP');
 
         $this->assertDatabaseHas('products', [
-            'user_id' => $user->id,
+            'user_id' => $seller->id,
+            'shop_id' => $seller->shop->id,
             'name' => 'Ordinateur HP',
-            'price' => 500000,
-            'stock' => 10,
         ]);
     }
 
-    public function test_un_utilisateur_peut_voir_tous_les_produits(): void
+    public function test_un_vendeur_sans_boutique_ne_peut_pas_creer_de_produit(): void
     {
-        $user = User::factory()->create();
+        $seller = \App\Models\User::factory()->create(['role' => 'vendeur']);
 
-        Product::create([
-            'user_id' => $user->id,
-            'name' => 'Ordinateur HP',
-            'description' => 'Ordinateur portable',
-            'price' => 500000,
-            'stock' => 10,
-        ]);
-
-        Product::create([
-            'user_id' => $user->id,
-            'name' => 'Souris Logitech',
-            'description' => 'Souris sans fil',
-            'price' => 15000,
-            'stock' => 20,
-        ]);
-
-        $response = $this->actingAs($user, 'sanctum')
-            ->getJson('/api/products');
-
-        $response->assertStatus(200)
-            ->assertJsonCount(2)
-            ->assertJsonFragment([
+        $this->actingAs($seller, 'sanctum')
+            ->postJson('/api/products', [
                 'name' => 'Ordinateur HP',
-            ])
-            ->assertJsonFragment([
-                'name' => 'Souris Logitech',
-            ]);
-    }
-
-    public function test_un_utilisateur_peut_voir_un_produit(): void
-    {
-        $user = User::factory()->create();
-
-        $product = Product::create([
-            'user_id' => $user->id,
-            'name' => 'Ordinateur HP',
-            'description' => 'Ordinateur portable HP',
-            'price' => 500000,
-            'stock' => 10,
-        ]);
-
-        $response = $this->actingAs($user, 'sanctum')
-            ->getJson("/api/products/{$product->id}");
-
-        $response->assertStatus(200)
-            ->assertJson([
-                'id' => $product->id,
-                'name' => 'Ordinateur HP',
-                'description' => 'Ordinateur portable HP',
                 'price' => 500000,
                 'stock' => 10,
-            ]);
+            ])
+            ->assertStatus(422);
+
+        $this->assertDatabaseCount('products', 0);
     }
 
-    public function test_un_utilisateur_peut_modifier_un_produit(): void
+    public function test_un_client_voit_tous_les_produits(): void
     {
-        $user = User::factory()->create();
+        $sellerA = $this->seller();
+        $sellerB = $this->seller();
+        $this->productOf($sellerA, ['name' => 'Ordinateur HP']);
+        $this->productOf($sellerB, ['name' => 'Souris Logitech']);
 
-        $product = Product::create([
-            'user_id' => $user->id,
-            'name' => 'Ancien ordinateur',
-            'description' => 'Ancienne description',
-            'price' => 400000,
-            'stock' => 5,
+        $this->actingAs($this->client(), 'sanctum')
+            ->getJson('/api/products')
+            ->assertOk()
+            ->assertJsonCount(2)
+            ->assertJsonFragment(['name' => 'Ordinateur HP'])
+            ->assertJsonFragment(['name' => 'Souris Logitech']);
+    }
+
+    public function test_un_vendeur_ne_voit_que_ses_produits(): void
+    {
+        $sellerA = $this->seller();
+        $sellerB = $this->seller();
+        $this->productOf($sellerA, ['name' => 'Ordinateur HP']);
+        $this->productOf($sellerB, ['name' => 'Souris Logitech']);
+
+        $this->actingAs($sellerA, 'sanctum')
+            ->getJson('/api/products')
+            ->assertOk()
+            ->assertJsonCount(1)
+            ->assertJsonFragment(['name' => 'Ordinateur HP']);
+    }
+
+    public function test_tout_le_monde_peut_voir_un_produit(): void
+    {
+        $product = $this->productOf($this->seller(), [
+            'name' => 'Ordinateur HP',
         ]);
 
-        $response = $this->actingAs($user, 'sanctum')
+        $this->getJson("/api/products/{$product->id}")
+            ->assertOk()
+            ->assertJsonPath('id', $product->id)
+            ->assertJsonPath('name', 'Ordinateur HP');
+    }
+
+    public function test_un_vendeur_peut_modifier_son_produit(): void
+    {
+        $seller = $this->seller();
+        $product = $this->productOf($seller);
+
+        $this->actingAs($seller, 'sanctum')
             ->putJson("/api/products/{$product->id}", [
                 'name' => 'Nouvel ordinateur',
-                'description' => 'Nouvelle description',
                 'price' => 600000,
                 'stock' => 15,
-            ]);
-
-        $response->assertStatus(200)
-            ->assertJson([
-                'message' => 'Produit modifié avec succès.',
-                'product' => [
-                    'name' => 'Nouvel ordinateur',
-                    'description' => 'Nouvelle description',
-                    'price' => 600000,
-                    'stock' => 15,
-                ],
-            ]);
+            ])
+            ->assertOk()
+            ->assertJsonPath('product.name', 'Nouvel ordinateur');
 
         $this->assertDatabaseHas('products', [
             'id' => $product->id,
             'name' => 'Nouvel ordinateur',
-            'price' => 600000,
             'stock' => 15,
         ]);
     }
 
-    public function test_un_utilisateur_peut_supprimer_un_produit(): void
+    public function test_un_vendeur_peut_supprimer_son_produit(): void
     {
-        $user = User::factory()->create();
+        $seller = $this->seller();
+        $product = $this->productOf($seller);
 
-        $product = Product::create([
-            'user_id' => $user->id,
-            'name' => 'Produit à supprimer',
-            'description' => 'Produit temporaire',
-            'price' => 100000,
-            'stock' => 5,
-        ]);
+        $this->actingAs($seller, 'sanctum')
+            ->deleteJson("/api/products/{$product->id}")
+            ->assertOk()
+            ->assertJsonPath('message', 'Produit supprimé avec succès.');
 
-        $response = $this->actingAs($user, 'sanctum')
-            ->deleteJson("/api/products/{$product->id}");
+        $this->assertDatabaseMissing('products', ['id' => $product->id]);
+    }
 
-        $response->assertStatus(200)
-            ->assertJson([
-                'message' => 'Produit supprimé avec succès.',
-            ]);
+    public function test_la_recherche_publique_trouve_un_produit(): void
+    {
+        $this->productOf($this->seller(), ['name' => 'Casque audio']);
+        $this->productOf($this->seller(), ['name' => 'Clavier']);
 
-        $this->assertDatabaseMissing('products', [
-            'id' => $product->id,
-        ]);
+        $this->getJson('/api/products/search?q=casque')
+            ->assertOk()
+            ->assertJsonCount(1)
+            ->assertJsonFragment(['name' => 'Casque audio']);
     }
 }

@@ -39,6 +39,9 @@ return [
         'client_id' => env('GOOGLE_CLIENT_ID'),
         'client_secret' => env('GOOGLE_CLIENT_SECRET'),
         'redirect' => env('GOOGLE_REDIRECT_URI'),
+        // Retour OAuth pour connecter le Gmail expéditeur des e-mails
+        // (par défaut la même URI que la connexion Google, déjà autorisée dans la console)
+        'gmail_redirect' => env('GMAIL_REDIRECT_URI', env('GOOGLE_REDIRECT_URI')),
     ],
 
         'frontend' => [

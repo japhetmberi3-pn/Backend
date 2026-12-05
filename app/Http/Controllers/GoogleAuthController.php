@@ -4,6 +4,8 @@ namespace App\Http\Controllers;
 
 use App\Models\User;
 use Illuminate\Http\RedirectResponse;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Log;
 use Laravel\Socialite\Facades\Socialite;
 
 class GoogleAuthController extends Controller
@@ -21,8 +23,23 @@ class GoogleAuthController extends Controller
     /**
      * Gère le retour de Google après l'authentification.
      */
-    public function callback(): RedirectResponse
+    public function callback(Request $request): RedirectResponse
     {
+        // Retour de la connexion du Gmail expéditeur (même URI de redirection,
+        // reconnue à son paramètre "state" ; la connexion au site n'en envoie pas).
+        if ($request->filled('state')) {
+            return app(GmailConnectionController::class)->callback($request);
+        }
+
+        // Google renvoie ?error=... (accès refusé, scope invalide, etc.)
+        if ($request->filled('error')) {
+            Log::warning('Connexion Google : erreur renvoyée par Google', [
+                'error' => $request->query('error'),
+            ]);
+
+            return $this->redirectToFrontendWithError();
+        }
+
         try {
             // 1. Récupérer les informations de l'utilisateur Google
             $googleUser = Socialite::driver('google')
@@ -42,6 +59,8 @@ class GoogleAuthController extends Controller
                     FILTER_VALIDATE_BOOLEAN
                 )
             ) {
+                Log::warning('Connexion Google : email absent ou non vérifié par Google');
+
                 return $this->redirectToFrontendWithError();
             }
 
@@ -69,6 +88,10 @@ class GoogleAuthController extends Controller
                 $user->google_id = $googleId;
             } elseif ($user->google_id !== $googleId) {
                 // L'email appartient déjà à un autre compte Google.
+                Log::warning('Connexion Google : email déjà lié à un autre compte Google', [
+                    'user_id' => $user->id,
+                ]);
+
                 return $this->redirectToFrontendWithError();
             }
 
@@ -88,7 +111,9 @@ class GoogleAuthController extends Controller
             return $this->redirectToFrontend($token);
 
         } catch (\Throwable $exception) {
-            // En cas d'erreur, retourner vers Next.js
+            // En cas d'erreur : garder la trace, puis retourner vers Next.js
+            report($exception);
+
             return $this->redirectToFrontendWithError();
         }
     }

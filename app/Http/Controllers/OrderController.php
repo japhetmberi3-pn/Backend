@@ -7,6 +7,7 @@ use App\Models\Order;
 use App\Models\Product;
 use App\Models\User;
 use App\Notifications\ProductPurchasedNotification;
+use App\Services\OrderMailer;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 
@@ -149,6 +150,54 @@ class OrderController extends Controller
      * purchase = achat immédiat, sans livraison
      * delivery = commande avec livraison
      */
+    /**
+     * Envoie les e-mails de commande (immédiatement).
+     *
+     * Une erreur d'envoi ne fait jamais échouer la commande :
+     * le mail est mis en attente puis renvoyé automatiquement.
+     */
+    private function sendOrderEmails(Order $order): void
+    {
+        try {
+            $order->loadMissing([
+                'user',
+                'items.product.user',
+            ]);
+
+            $recipients = collect();
+
+            // Client
+            if ($order->user?->email) {
+                $recipients->push([$order->user, 'client']);
+            }
+
+            // Administrateurs
+            User::where('role', 'admin')
+                ->whereNotNull('email')
+                ->get()
+                ->each(fn ($admin) => $recipients->push([$admin, 'admin']));
+
+            // Vendeurs dont un produit est dans la commande
+            $order->items
+                ->map(fn ($item) => $item->product?->user)
+                ->filter(fn ($seller) => $seller && $seller->role === 'vendeur' && $seller->email)
+                ->unique('id')
+                ->each(fn ($seller) => $recipients->push([$seller, 'vendeur']));
+
+            // Un même utilisateur ne reçoit qu'un seul mail
+            $recipients
+                ->unique(fn ($entry) => $entry[0]->id)
+                ->each(function ($entry) use ($order) {
+                    [$user, $audience] = $entry;
+
+                    // Un échec est conservé (pending_emails) et renvoyé plus tard.
+                    app(OrderMailer::class)->send($order, $user, $audience);
+                });
+        } catch (\Throwable $e) {
+            report($e);
+        }
+    }
+
     public function store(Request $request)
     {
         $validated = $request->validate([
@@ -234,18 +283,20 @@ class OrderController extends Controller
             // POSITION GPS
             // Obligatoire uniquement pour delivery
             // =========================================================
+            // Position GPS facultative (l'adresse reste obligatoire)
             'latitude' => [
-                'required_if:order_type,delivery',
                 'nullable',
                 'numeric',
                 'between:-90,90',
+                'required_with:longitude',
             ],
 
+            // Position GPS facultative (l'adresse reste obligatoire)
             'longitude' => [
-                'required_if:order_type,delivery',
                 'nullable',
                 'numeric',
                 'between:-180,180',
+                'required_with:latitude',
             ],
 
             // =========================================================
@@ -264,11 +315,11 @@ class OrderController extends Controller
                 'after_or_equal:today',
             ],
 
+            // Heure au format HH:MM (colonne TIME en base)
             'delivery_time' => [
                 'required_if:order_type,delivery',
                 'nullable',
-                'string',
-                'max:50',
+                'date_format:H:i,H:i:s',
             ],
         ]);
 
@@ -428,6 +479,11 @@ class OrderController extends Controller
 
                 return $order;
             });
+
+            // =========================================================
+            // E-MAILS (client, admin, vendeurs concernés)
+            // =========================================================
+            $this->sendOrderEmails($order);
 
             // =========================================================
             // RÉPONSE

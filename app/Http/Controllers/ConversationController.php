@@ -561,10 +561,46 @@ class ConversationController extends Controller
             );
         }
 
-        $clients = User::where(
+        $seller = $request->user();
+
+        $query = User::where(
             'role',
             'client'
-        )
+        );
+
+        /*
+         * Un vendeur ne voit que SES clients :
+         * ceux qui ont commandé un de ses produits
+         * ou avec qui il a déjà une conversation.
+         *
+         * Sinon, n'importe qui pourrait s'inscrire comme vendeur
+         * et récupérer l'email de tous les clients.
+         */
+        if ($seller->role === 'vendeur') {
+            $query->where(function ($clientQuery) use ($seller) {
+                $clientQuery
+                    ->whereHas(
+                        'orders.items.product',
+                        function ($productQuery) use ($seller) {
+                            $productQuery->where('user_id', $seller->id);
+                        }
+                    )
+                    ->orWhereExists(function ($pivot) use ($seller) {
+                        $pivot->select(DB::raw(1))
+                            ->from('conversation_user as client_cu')
+                            ->join(
+                                'conversation_user as seller_cu',
+                                'seller_cu.conversation_id',
+                                '=',
+                                'client_cu.conversation_id'
+                            )
+                            ->whereColumn('client_cu.user_id', 'users.id')
+                            ->where('seller_cu.user_id', $seller->id);
+                    });
+            });
+        }
+
+        $clients = $query
             ->select(
                 'id',
                 'name',

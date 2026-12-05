@@ -10,3 +10,6 @@ Artisan::command('inspire', function () {
 
 // Supprime de la base les tokens Sanctum expirés depuis plus de 24 h.
 Schedule::command('sanctum:prune-expired --hours=24')->daily();
+
+// Renvoie les e-mails de commande restés en attente (Gmail indisponible).
+Schedule::command('emails:retry')->everyFifteenMinutes()->withoutOverlapping();

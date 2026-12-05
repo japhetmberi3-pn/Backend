@@ -18,15 +18,33 @@ class MessageSent implements ShouldBroadcastNow
     }
 
     /**
-     * Canal privé de la conversation.
+     * Canaux de diffusion :
+     *
+     * - le canal de la conversation (fil de discussion ouvert) ;
+     * - le canal privé de chaque destinataire, pour mettre à jour
+     *   ses compteurs même s'il n'a pas la conversation ouverte.
      */
     public function broadcastOn(): array
     {
-        return [
+        $channels = [
             new PrivateChannel(
                 'conversation.' . $this->message->conversation_id
             ),
         ];
+
+        $recipientIds = $this->message
+            ->conversation
+            ->participants()
+            ->where('users.id', '!=', $this->message->sender_id)
+            ->pluck('users.id');
+
+        foreach ($recipientIds as $recipientId) {
+            $channels[] = new PrivateChannel(
+                'App.Models.User.' . $recipientId
+            );
+        }
+
+        return $channels;
     }
 
     /**

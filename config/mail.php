@@ -37,6 +37,11 @@ return [
 
     'mailers' => [
 
+        // API Gmail via OAuth (voir App\Mail\GmailApiTransport)
+        'gmail' => [
+            'transport' => 'gmail',
+        ],
+
         'smtp' => [
             'transport' => 'smtp',
             'scheme' => env('MAIL_SCHEME'),

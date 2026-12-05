@@ -9,6 +9,8 @@ use App\Http\Controllers\MessageController;
 use App\Http\Controllers\CartController;
 use App\Http\Controllers\ShopController;
 use App\Http\Controllers\GoogleAuthController;
+use App\Http\Controllers\GmailConnectionController;
+use App\Http\Controllers\EmailTrackingController;
 use App\Http\Controllers\AdminDashboardController;
 use App\Http\Controllers\SellerDashboardController;
 use App\Http\Controllers\ReviewController;
@@ -23,6 +25,12 @@ use Illuminate\Support\Facades\Route;
 |--------------------------------------------------------------------------
 */
 
+// Pixel de suivi d'ouverture des e-mails (chargé par la messagerie du destinataire).
+Route::get('/emails/{token}/open.gif', [EmailTrackingController::class, 'open'])
+    ->where('token', '[A-Za-z0-9]{48}')
+    ->middleware('throttle:120,1')
+    ->name('emails.open');
+
 // Limite les tentatives pour bloquer le brute-force des mots de passe.
 Route::middleware('throttle:auth')->group(function () {
     Route::post('/register', [AuthController::class, 'register']);
@@ -30,6 +38,9 @@ Route::middleware('throttle:auth')->group(function () {
 
     Route::get('/auth/google', [GoogleAuthController::class, 'redirect']);
     Route::get('/auth/google/callback', [GoogleAuthController::class, 'callback']);
+
+    // Retour Google après connexion du Gmail expéditeur (sécurisé par le "state" chiffré)
+    Route::get('/admin/gmail/callback', [GmailConnectionController::class, 'callback']);
 });
 
 
@@ -109,6 +120,15 @@ Route::middleware(['auth:sanctum', 'last.seen'])->group(function () {
             '/admin/dashboard',
             [AdminDashboardController::class, 'dashboard']
         )->middleware('admin:admin');
+
+        // Gmail expéditeur des e-mails de commande (admin uniquement)
+        Route::middleware('admin:admin')->group(function () {
+            Route::get('/admin/gmail', [GmailConnectionController::class, 'status']);
+            Route::get('/admin/gmail/connect', [GmailConnectionController::class, 'connectUrl']);
+
+            // Suivi des e-mails : envoyés / non envoyés, ouverts / non ouverts
+            Route::get('/admin/emails', [EmailTrackingController::class, 'index']);
+        });
 
 
         /*

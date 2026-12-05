@@ -2,49 +2,44 @@
 
 namespace Tests\Feature;
 
-use App\Models\Product;
-use App\Models\User;
+use App\Models\Order;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Mail;
+use Tests\CreatesShopData;
 use Tests\TestCase;
 
 class OrderControllerTest extends TestCase
 {
-    use RefreshDatabase;
+    use RefreshDatabase, CreatesShopData;
 
-    public function test_un_utilisateur_peut_acheter_un_produit(): void
+    protected function setUp(): void
     {
-        $user = User::factory()->create();
+        parent::setUp();
 
-        $product = Product::create([
-            'user_id' => $user->id,
-            'name' => 'Ordinateur HP',
-            'description' => 'Ordinateur portable',
+        Mail::fake();
+    }
+
+    public function test_un_client_peut_acheter_un_produit(): void
+    {
+        $client = $this->client();
+        $product = $this->productOf($this->seller(), [
             'price' => 500000,
             'stock' => 10,
         ]);
 
-        $response = $this->actingAs($user, 'sanctum')
-            ->postJson('/api/orders', [
-                'product_id' => $product->id,
-                'quantity' => 2,
-            ]);
-
-        $response->assertStatus(201)
-            ->assertJson([
-                'message' => 'Achat effectué avec succès.',
-                'order' => [
-                    'user_id' => $user->id,
-                    'product_id' => $product->id,
-                    'quantity' => 2,
-                    'status' => 'completed',
-                ],
-            ]);
+        $orderId = $this->orderAs($client, [[$product, 2]]);
 
         $this->assertDatabaseHas('orders', [
-            'user_id' => $user->id,
+            'id' => $orderId,
+            'user_id' => $client->id,
+            'status' => 'pending',
+        ]);
+
+        $this->assertDatabaseHas('order_items', [
+            'order_id' => $orderId,
             'product_id' => $product->id,
             'quantity' => 2,
-            'status' => 'completed',
+            'price' => 500000,
         ]);
 
         $this->assertDatabaseHas('products', [
@@ -53,68 +48,101 @@ class OrderControllerTest extends TestCase
         ]);
     }
 
-    public function test_un_utilisateur_ne_peut_pas_acheter_si_le_stock_est_insuffisant(): void
+    public function test_le_prix_vient_de_la_base_et_pas_du_client(): void
     {
-        $user = User::factory()->create();
+        $client = $this->client();
+        $product = $this->productOf($this->seller(), ['price' => 500000]);
 
-        $product = Product::create([
-            'user_id' => $user->id,
-            'name' => 'Ordinateur HP',
-            'description' => 'Ordinateur portable',
-            'price' => 500000,
-            'stock' => 2,
-        ]);
-
-        $response = $this->actingAs($user, 'sanctum')
+        $this->actingAs($client, 'sanctum')
             ->postJson('/api/orders', [
-                'product_id' => $product->id,
-                'quantity' => 5,
-            ]);
+                'order_type' => 'purchase',
+                'items' => [[
+                    'product_id' => $product->id,
+                    'quantity' => 1,
+                    'price' => 1,
+                ]],
+            ])
+            ->assertCreated();
 
-        $response->assertStatus(422);
-
-        $this->assertDatabaseMissing('orders', [
-            'user_id' => $user->id,
+        $this->assertDatabaseHas('order_items', [
             'product_id' => $product->id,
+            'price' => 500000,
         ]);
+    }
 
+    public function test_stock_insuffisant_renvoie_422_sans_rien_enregistrer(): void
+    {
+        $client = $this->client();
+        $product = $this->productOf($this->seller(), ['stock' => 2]);
+
+        $this->actingAs($client, 'sanctum')
+            ->postJson('/api/orders', [
+                'order_type' => 'purchase',
+                'items' => [['product_id' => $product->id, 'quantity' => 5]],
+            ])
+            ->assertStatus(422)
+            ->assertJsonMissingPath('error');
+
+        $this->assertDatabaseCount('orders', 0);
         $this->assertDatabaseHas('products', [
             'id' => $product->id,
             'stock' => 2,
         ]);
     }
 
+    public function test_une_livraison_exige_une_adresse(): void
+    {
+        $product = $this->productOf($this->seller());
+
+        $this->actingAs($this->client(), 'sanctum')
+            ->postJson('/api/orders', [
+                'order_type' => 'delivery',
+                'items' => [['product_id' => $product->id, 'quantity' => 1]],
+            ])
+            ->assertStatus(422)
+            ->assertJsonValidationErrors(['recipient_name', 'phone', 'city', 'address']);
+    }
+
     public function test_un_utilisateur_non_authentifie_ne_peut_pas_acheter(): void
     {
-        $response = $this->postJson('/api/orders', [
-            'product_id' => 1,
-            'quantity' => 1,
-        ]);
-
-        $response->assertStatus(401);
+        $this->postJson('/api/orders', [
+            'order_type' => 'purchase',
+            'items' => [['product_id' => 1, 'quantity' => 1]],
+        ])->assertUnauthorized();
     }
 
-    public function test_une_commande_possede_un_utilisateur_et_un_produit(): void
+    public function test_un_client_voit_ses_commandes(): void
     {
-        $user = User::factory()->create();
+        $client = $this->client();
+        $product = $this->productOf($this->seller());
+        $orderId = $this->orderAs($client, [[$product, 1]]);
 
-        $product = Product::create([
-            'user_id' => $user->id,
-            'name' => 'Ordinateur HP',
-            'description' => 'Ordinateur portable',
-            'price' => 500000,
-            'stock' => 10,
-        ]);
-
-        $order = \App\Models\Order::create([
-            'user_id' => $user->id,
-            'product_id' => $product->id,
-            'quantity' => 2,
-            'status' => 'completed',
-        ]);
-
-        $this->assertTrue($order->user->is($user));
-        $this->assertTrue($order->product->is($product));
+        $this->actingAs($client, 'sanctum')
+            ->getJson('/api/orders')
+            ->assertOk()
+            ->assertJsonCount(1)
+            ->assertJsonPath('0.id', $orderId);
     }
 
+    public function test_une_commande_possede_un_client_et_des_articles(): void
+    {
+        $client = $this->client();
+        $product = $this->productOf($this->seller());
+        $order = Order::find($this->orderAs($client, [[$product, 2]]));
+
+        $this->assertTrue($order->user->is($client));
+        $this->assertTrue($order->items->first()->product->is($product));
+    }
+
+    public function test_un_vendeur_peut_changer_le_statut_de_sa_commande(): void
+    {
+        $seller = $this->seller();
+        $orderId = $this->orderAs($this->client(), [[$this->productOf($seller), 1]]);
+
+        $this->actingAs($seller, 'sanctum')
+            ->patchJson("/api/orders/{$orderId}/status", ['status' => 'shipped'])
+            ->assertOk();
+
+        $this->assertDatabaseHas('orders', ['id' => $orderId, 'status' => 'shipped']);
+    }
 }

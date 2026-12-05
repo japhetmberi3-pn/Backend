@@ -19,7 +19,8 @@ class NotificationControllerTest extends TestCase
             new ProductPurchasedNotification(
                 1,
                 'Ordinateur HP',
-                2
+                2,
+                'Client test'
             )
         );
 
@@ -45,7 +46,8 @@ class NotificationControllerTest extends TestCase
             new ProductPurchasedNotification(
                 1,
                 'Ordinateur HP',
-                2
+                2,
+                'Client test'
             )
         );
 
@@ -73,7 +75,8 @@ class NotificationControllerTest extends TestCase
             new ProductPurchasedNotification(
                 1,
                 'Ordinateur HP',
-                1
+                1,
+                'Client test'
             )
         );
 
@@ -81,7 +84,8 @@ class NotificationControllerTest extends TestCase
             new ProductPurchasedNotification(
                 2,
                 'Souris HP',
-                3
+                3,
+                'Client test'
             )
         );
 
@@ -106,7 +110,8 @@ class NotificationControllerTest extends TestCase
             new ProductPurchasedNotification(
                 1,
                 'Ordinateur HP',
-                1
+                1,
+                'Client test'
             )
         );
 
