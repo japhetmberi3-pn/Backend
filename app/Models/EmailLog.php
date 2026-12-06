@@ -4,6 +4,7 @@ namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use App\Support\AppContext;
 use Illuminate\Support\Str;
 
 /**
@@ -67,6 +68,10 @@ class EmailLog extends Model
      */
     public function trackingUrl(): string
     {
-        return route('emails.open', ['token' => $this->tracking_token]);
+        // ?app=… : le pixel est chargé sans en-tête, il doit dire dans quelle base chercher.
+        return route('emails.open', array_filter([
+            'token' => $this->tracking_token,
+            'app' => AppContext::isPharma() ? AppContext::PHARMA : null,
+        ]));
     }
 }

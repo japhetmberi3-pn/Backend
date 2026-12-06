@@ -13,6 +13,8 @@ use App\Models\Message;
 ])]
 class Conversation extends Model
 {
+    use \App\Models\Concerns\Auditable;
+
     /**
      * Ancien participant principal de la conversation.
      *
@@ -85,5 +87,10 @@ class Conversation extends Model
         )
         ->withPivot('deleted_at')
         ->withTimestamps();
+    }
+
+    public function auditLabel(): string
+    {
+        return 'Conversation #' . $this->id;
     }
 }

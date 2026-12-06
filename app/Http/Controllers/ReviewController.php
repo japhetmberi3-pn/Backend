@@ -63,4 +63,78 @@ class ReviewController extends Controller
             'review' => $review,
         ], 201);
     }
+
+    /**
+     * Avis visibles selon le rôle :
+     * - admin : tous les avis ;
+     * - vendeur : les avis sur les produits de sa pharmacie ;
+     * - client : les avis qu'il a écrits.
+     * Filtres : ?rating=1..5, ?q=texte (produit, auteur, commentaire).
+     */
+    public function mine(Request $request): JsonResponse
+    {
+        $user = $request->user();
+
+        $validated = $request->validate([
+            'rating' => ['nullable', 'integer', 'min:1', 'max:5'],
+            'q' => ['nullable', 'string', 'max:100'],
+        ]);
+
+        $scope = Review::query();
+
+        if (in_array($user->role, ['vendeur', 'seller'], true)) {
+            $scope->whereHas('product.shop', fn ($q) => $q->where('user_id', $user->id));
+        } elseif ($user->role !== 'admin') {
+            $scope->where('user_id', $user->id);
+        }
+
+        // Statistiques sur tout le périmètre (avant filtres).
+        $distribution = (clone $scope)
+            ->selectRaw('rating, count(*) as total')
+            ->groupBy('rating')
+            ->pluck('total', 'rating');
+
+        $stats = [
+            'count' => (clone $scope)->count(),
+            'average' => round((float) (clone $scope)->avg('rating'), 1),
+            'distribution' => collect(range(5, 1))->mapWithKeys(fn ($r) => [$r => (int) ($distribution[$r] ?? 0)]),
+        ];
+
+        $query = (clone $scope)
+            ->with(['user:id,name', 'product:id,name,shop_id', 'product.shop:id,name'])
+            ->latest('id');
+
+        if (!empty($validated['rating'])) {
+            $query->where('rating', $validated['rating']);
+        }
+
+        if (!empty($validated['q'])) {
+            $search = $validated['q'];
+            $query->where(fn ($q) => $q
+                ->where('comment', 'like', "%{$search}%")
+                ->orWhereHas('product', fn ($p) => $p->where('name', 'like', "%{$search}%"))
+                ->orWhereHas('user', fn ($u) => $u->where('name', 'like', "%{$search}%")));
+        }
+
+        return response()->json([
+            'stats' => $stats,
+            'reviews' => $query->limit(200)->get(),
+        ]);
+    }
+
+    /**
+     * Supprimer un avis : son auteur ou un admin (modération).
+     */
+    public function destroy(Request $request, Review $review): JsonResponse
+    {
+        $user = $request->user();
+
+        if ($user->role !== 'admin' && $review->user_id !== $user->id) {
+            return response()->json(['message' => 'Accès interdit.'], 403);
+        }
+
+        $review->delete();
+
+        return response()->json(['message' => 'Avis supprimé.']);
+    }
 }

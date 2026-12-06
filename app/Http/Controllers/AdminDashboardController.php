@@ -6,6 +6,7 @@ use App\Models\User;
 use App\Models\Product;
 use App\Models\Order;
 use App\Models\OrderItem;
+use App\Models\PaymentMethod;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Support\Carbon;
 
@@ -108,7 +109,62 @@ class AdminDashboardController extends Controller
             ];
         }
 
+        /*
+        |--------------------------------------------------------------------------
+        | PAIEMENTS PAR MODE
+        |--------------------------------------------------------------------------
+        |
+        | Montant = somme des articles. Les commandes remboursées
+        | ne comptent ni dans l'encaissé ni dans le reste à encaisser.
+        |
+        */
+
+        $parMode = OrderItem::query()
+            ->join('orders', 'orders.id', '=', 'order_items.order_id')
+            ->selectRaw('orders.payment_method, orders.payment_status')
+            ->selectRaw('COUNT(DISTINCT orders.id) as commandes')
+            ->selectRaw('COALESCE(SUM(order_items.quantity * order_items.price), 0) as montant')
+            ->groupBy('orders.payment_method', 'orders.payment_status')
+            ->get();
+
+        $modes = PaymentMethod::orderBy('position')->get();
+
+        // Modes encore présents sur d'anciennes commandes mais supprimés depuis.
+        $codesInconnus = $parMode->pluck('payment_method')
+            ->unique()
+            ->diff($modes->pluck('code'));
+
+        $paiements = $modes
+            ->map(fn ($m) => ['code' => $m->code, 'nom' => $m->name, 'actif' => $m->enabled])
+            ->concat($codesInconnus->map(fn ($code) => ['code' => $code, 'nom' => $code, 'actif' => false]))
+            ->map(function (array $mode) use ($parMode) {
+                $lignes = $parMode->where('payment_method', $mode['code']);
+                $somme = fn (string $statut) => (float) $lignes
+                    ->where('payment_status', $statut)
+                    ->sum('montant');
+
+                return $mode + [
+                    'commandes' => (int) $lignes->sum('commandes'),
+                    'encaisse' => $somme('paid'),
+                    'a_encaisser' => $somme('pending'),
+                    'rembourse' => $somme('refunded'),
+                ];
+            })
+            ->values();
+
         return response()->json([
+            /*
+            |--------------------------------------------------------------------------
+            | PAIEMENTS
+            |--------------------------------------------------------------------------
+            */
+
+            'paiements' => [
+                'encaisse' => $paiements->sum('encaisse'),
+                'a_encaisser' => $paiements->sum('a_encaisser'),
+                'par_mode' => $paiements,
+            ],
+
             /*
             |--------------------------------------------------------------------------
             | TOTAUX

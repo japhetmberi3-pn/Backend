@@ -1,5 +1,7 @@
 <?php
 
+use App\Http\Controllers\ActivityLogController;
+use App\Http\Controllers\AuditLogController;
 use App\Http\Controllers\AuthController;
 use App\Http\Controllers\NotificationController;
 use App\Http\Controllers\ProductController;
@@ -11,7 +13,10 @@ use App\Http\Controllers\ShopController;
 use App\Http\Controllers\GoogleAuthController;
 use App\Http\Controllers\GmailConnectionController;
 use App\Http\Controllers\EmailTrackingController;
+use App\Http\Controllers\FeedbackController;
 use App\Http\Controllers\AdminDashboardController;
+use App\Http\Controllers\AdminModulesController;
+use App\Http\Controllers\PaymentMethodController;
 use App\Http\Controllers\SellerDashboardController;
 use App\Http\Controllers\ReviewController;
 use App\Http\Controllers\ProfileController;
@@ -55,6 +60,10 @@ Route::middleware('throttle:auth')->group(function () {
 
 Route::get('/products/search', [ProductController::class, 'search']);
 Route::get('/products/{product}', [ProductController::class, 'show']);
+
+
+// Retour sur la plateforme (visiteur ou connecté : le token est lu s'il est envoyé).
+Route::post('/feedback', [FeedbackController::class, 'store'])->middleware('throttle:5,1');
 
 
 /*
@@ -128,6 +137,28 @@ Route::middleware(['auth:sanctum', 'last.seen'])->group(function () {
 
             // Suivi des e-mails : envoyés / non envoyés, ouverts / non ouverts
             Route::get('/admin/emails', [EmailTrackingController::class, 'index']);
+
+            // Journal d'activité
+            Route::get('/admin/logs', [ActivityLogController::class, 'index']);
+
+            // Journal d'audit : qui a fait quoi, quand, sur quel élément
+            Route::get('/admin/audit', [AuditLogController::class, 'index']);
+            Route::get('/admin/audit/export', [AuditLogController::class, 'export']);
+
+            // Retours des utilisateurs
+            Route::get('/admin/feedback', [FeedbackController::class, 'index']);
+            Route::patch('/admin/feedback/{feedback}', [FeedbackController::class, 'update']);
+
+            // Modules du back-office
+            Route::get('/admin/orders', [AdminModulesController::class, 'orders']);
+            Route::patch('/admin/orders/{order}/payment', [AdminModulesController::class, 'updateOrderPayment']);
+            Route::get('/admin/products', [AdminModulesController::class, 'products']);
+            Route::get('/admin/shops', [AdminModulesController::class, 'shops']);
+            Route::get('/admin/users', [AdminModulesController::class, 'users']);
+
+            // Modes de paiement (activer / désactiver)
+            Route::get('/admin/payment-methods', [PaymentMethodController::class, 'index']);
+            Route::patch('/admin/payment-methods/{paymentMethod}', [PaymentMethodController::class, 'update']);
         });
 
 
@@ -184,12 +215,25 @@ Route::middleware(['auth:sanctum', 'last.seen'])->group(function () {
         [ReviewController::class, 'store']
     );
 
+    // Avis selon le rôle (mes avis / avis sur ma pharmacie / tous) et suppression
+    Route::get('/reviews', [ReviewController::class, 'mine']);
+    Route::delete('/reviews/{review}', [ReviewController::class, 'destroy']);
+
+    // Mes retours sur la plateforme
+    Route::get('/feedback/mine', [FeedbackController::class, 'mine']);
+
 
     /*
     |--------------------------------------------------------------------------
     | COMMANDES
     |--------------------------------------------------------------------------
     */
+
+    // Modes de paiement proposés au client
+    Route::get(
+        '/payment-methods',
+        [PaymentMethodController::class, 'available']
+    );
 
     Route::post(
         '/orders',

@@ -42,6 +42,11 @@ return [
         // Retour OAuth pour connecter le Gmail expéditeur des e-mails
         // (par défaut la même URI que la connexion Google, déjà autorisée dans la console)
         'gmail_redirect' => env('GMAIL_REDIRECT_URI', env('GOOGLE_REDIRECT_URI')),
+        // Page du front où revenir après la connexion du Gmail expéditeur
+        // (ShopX : /Admin ; PharmaConnect : /admin).
+        'gmail_return_path' => env('GMAIL_RETURN_PATH', '/Admin'),
+        // Fichier (storage/app/private) du compte Gmail expéditeur
+        'gmail_token_file' => env('GMAIL_TOKEN_FILE', 'gmail-sender.json'),
     ],
 
         'frontend' => [

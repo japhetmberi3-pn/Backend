@@ -4,12 +4,14 @@ namespace App\Http\Controllers;
 
 use App\Models\Cart;
 use App\Models\Order;
+use App\Models\PaymentMethod;
 use App\Models\Product;
 use App\Models\User;
 use App\Notifications\ProductPurchasedNotification;
 use App\Services\OrderMailer;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\Rule;
 
 class OrderController extends Controller
 {
@@ -231,6 +233,17 @@ class OrderController extends Controller
             ],
 
             // =========================================================
+            // MODE DE PAIEMENT
+            // Facultatif : à défaut, le premier mode activé.
+            // =========================================================
+            'payment_method' => [
+                'nullable',
+                'string',
+                Rule::exists('payment_methods', 'code')
+                    ->where('enabled', true),
+            ],
+
+            // =========================================================
             // DESTINATAIRE
             // Obligatoire uniquement pour delivery
             // =========================================================
@@ -326,11 +339,21 @@ class OrderController extends Controller
         $items = $validated['items'];
         $client = $request->user();
 
+        $paymentMethod = $validated['payment_method']
+            ?? PaymentMethod::enabled()->value('code');
+
+        if (!$paymentMethod) {
+            return response()->json([
+                'message' => 'Aucun mode de paiement n’est disponible pour le moment.',
+            ], 422);
+        }
+
         try {
             $order = DB::transaction(function () use (
                 $items,
                 $validated,
-                $client
+                $client,
+                $paymentMethod
             ) {
                 // =====================================================
                 // CRÉER LA COMMANDE
@@ -343,6 +366,10 @@ class OrderController extends Controller
                     // purchase = achat immédiat
                     // delivery = livraison
                     'order_type' => $validated['order_type'],
+
+                    // Paiement : encaissé plus tard (à la livraison)
+                    'payment_method' => $paymentMethod,
+                    'payment_status' => 'pending',
 
                     // Informations du destinataire
                     'recipient_name' => $validated['recipient_name'] ?? null,

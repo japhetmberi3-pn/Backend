@@ -15,6 +15,8 @@ use App\Models\User;
 ])]
 class Message extends Model
 {
+    use \App\Models\Concerns\Auditable;
+
     // Le message appartient à une conversation
     public function conversation()
     {
@@ -31,5 +33,16 @@ class Message extends Model
             User::class,
             'sender_id'
         );
+    }
+
+    /** Le contenu des messages est privé : seuls l'envoi et la suppression sont audités. */
+    public function auditExclude(): array
+    {
+        return ['message', 'read_at'];
+    }
+
+    public function auditLabel(): string
+    {
+        return 'Message #' . $this->id . ' (conversation #' . $this->conversation_id . ')';
     }
 }

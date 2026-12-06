@@ -8,6 +8,8 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class Shop extends Model
 {
+    use \App\Models\Concerns\Auditable;
+
     protected $fillable = [
         'user_id',
         'name',
@@ -28,5 +30,10 @@ class Shop extends Model
     public function products(): HasMany
     {
         return $this->hasMany(Product::class);
+    }
+
+    public function auditLabel(): string
+    {
+        return $this->name . ' (#' . $this->id . ')';
     }
 }

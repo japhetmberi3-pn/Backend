@@ -1,0 +1,12 @@
+#!/usr/bin/env bash
+# PharmaConnect tourne sur le MÊME serveur que ShopX (php artisan serve --port=8001) :
+# il n'y a plus de second serveur à lancer. Ce script ne sert qu'aux commandes
+# qui doivent viser la base « pharmaconnect » :
+#   ./pharma migrate             →  php artisan migrate --database=pharma
+#   ./pharma admin moi@mail.com  →  php artisan user:admin moi@mail.com --app=pharmaconnect
+cd "$(dirname "$0")" || exit 1
+case "${1:-}" in
+  migrate) shift; exec php artisan migrate --database=pharma "$@" ;;
+  admin)   shift; exec php artisan user:admin "$@" --app=pharmaconnect ;;
+  *) echo "Usage : ./pharma migrate | ./pharma admin <email>"; exit 1 ;;
+esac

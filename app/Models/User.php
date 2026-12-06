@@ -34,6 +34,8 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 ])]
 class User extends Authenticatable
 {
+    use \App\Models\Concerns\Auditable;
+
     /** @use HasFactory<UserFactory> */
     use HasApiTokens, HasFactory, Notifiable;
 
@@ -130,5 +132,10 @@ class User extends Authenticatable
     public function orders(): HasMany
     {
         return $this->hasMany(Order::class);
+    }
+
+    public function auditLabel(): string
+    {
+        return $this->name . ' <' . $this->email . '>';
     }
 }

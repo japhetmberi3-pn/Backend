@@ -14,12 +14,17 @@ use RuntimeException;
  */
 class GmailTokenStore
 {
-    private const FILE = 'gmail-sender.json';
     private const CACHE_KEY = 'gmail-sender-access-token';
+
+    /** Un fichier par application (ShopX / PharmaConnect) : chacune a son Gmail expéditeur. */
+    private static function file(): string
+    {
+        return config('services.google.gmail_token_file', 'gmail-sender.json');
+    }
 
     public function save(string $email, string $refreshToken): void
     {
-        Storage::disk('local')->put(self::FILE, Crypt::encryptString(json_encode([
+        Storage::disk('local')->put(self::file(), Crypt::encryptString(json_encode([
             'email' => $email,
             'refresh_token' => $refreshToken,
         ])));
@@ -29,20 +34,20 @@ class GmailTokenStore
 
     public function forget(): void
     {
-        Storage::disk('local')->delete(self::FILE);
+        Storage::disk('local')->delete(self::file());
         Cache::forget(self::CACHE_KEY);
     }
 
     /** @return array{email: string, refresh_token: string}|null */
     public function get(): ?array
     {
-        if (!Storage::disk('local')->exists(self::FILE)) {
+        if (!Storage::disk('local')->exists(self::file())) {
             return null;
         }
 
         try {
             return json_decode(
-                Crypt::decryptString(Storage::disk('local')->get(self::FILE)),
+                Crypt::decryptString(Storage::disk('local')->get(self::file())),
                 true
             );
         } catch (\Throwable) {

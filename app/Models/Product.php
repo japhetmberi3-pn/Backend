@@ -9,6 +9,8 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class Product extends Model
 {
+    use \App\Models\Concerns\Auditable;
+
     /**
      * Champs du vendeur visibles publiquement.
      */
@@ -47,5 +49,10 @@ class Product extends Model
     public function orderItems(): HasMany
     {
         return $this->hasMany(OrderItem::class);
+    }
+
+    public function auditLabel(): string
+    {
+        return $this->name . ' (#' . $this->id . ')';
     }
 }

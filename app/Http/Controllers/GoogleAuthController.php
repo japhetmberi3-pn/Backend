@@ -2,7 +2,9 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\ActivityLog;
 use App\Models\User;
+use App\Support\AppContext;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Log;
@@ -15,8 +17,15 @@ class GoogleAuthController extends Controller
      */
     public function redirect(): RedirectResponse
     {
+        // Socialite réutilise le même objet d'une requête à l'autre dans un processus
+        // longue durée : on fixe TOUJOURS scopes et paramètres, pour qu'un "state"
+        // PharmaConnect ou le scope Gmail d'une requête précédente ne fuie pas ici.
         return Socialite::driver('google')
             ->stateless()
+            ->redirectUrl(config('services.google.redirect'))
+            ->setScopes(['openid', 'profile', 'email'])
+            // PharmaConnect : le "state" ramène le retour de Google vers sa base.
+            ->with(AppContext::isPharma() ? ['state' => AppContext::state('login')] : [])
             ->redirect();
     }
 
@@ -26,8 +35,12 @@ class GoogleAuthController extends Controller
     public function callback(Request $request): RedirectResponse
     {
         // Retour de la connexion du Gmail expéditeur (même URI de redirection,
-        // reconnue à son paramètre "state" ; la connexion au site n'en envoie pas).
-        if ($request->filled('state')) {
+        // reconnue à son paramètre "state" ; la connexion au site n'envoie rien, ou "login").
+        $state = AppContext::stripState($request->query('state'));
+
+        if ($state !== '' && $state !== 'login') {
+            $request->query->set('state', $state);
+
             return app(GmailConnectionController::class)->callback($request);
         }
 
@@ -100,7 +113,14 @@ class GoogleAuthController extends Controller
                 $user->email_verified_at = now();
             }
 
+            $wasCreated = $user->wasRecentlyCreated;
             $user->save();
+
+            ActivityLog::record(
+                $wasCreated ? 'auth.register' : 'auth.google',
+                $wasCreated ? 'Inscription avec Google' : 'Connexion avec Google',
+                ['user_id' => $user->id, 'status' => 302, 'meta' => ['email' => $email]],
+            );
 
             // 4. Générer le token Sanctum
             $token = $user
@@ -138,6 +158,11 @@ class GoogleAuthController extends Controller
      */
     private function redirectToFrontendWithError(): RedirectResponse
     {
+        ActivityLog::record('auth.google', 'Échec de connexion avec Google', [
+            'level' => ActivityLog::WARNING,
+            'status' => 302,
+        ]);
+
         $frontendUrl = config('services.frontend.url');
 
         return redirect()->away(

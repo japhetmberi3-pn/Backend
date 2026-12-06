@@ -1,6 +1,8 @@
 <?php
 
 use App\Http\Middleware\AdminMiddleware;
+use App\Http\Middleware\LogActivity;
+use App\Http\Middleware\UseAppContext;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
@@ -26,6 +28,12 @@ return Application::configure(basePath: dirname(__DIR__))
             'admin' => AdminMiddleware::class,
             'last.seen' => UpdateLastSeen::class,
         ]);
+
+        // ShopX ou PharmaConnect : choisit la base (laravel / pharmaconnect) avant tout le reste.
+        $middleware->prepend(UseAppContext::class);
+
+        // Journal d'activité (table activity_logs, onglet « Journal » de l'admin).
+        $middleware->api(append: [LogActivity::class]);
 
         $middleware->redirectGuestsTo(function (Request $request) {
             return null;

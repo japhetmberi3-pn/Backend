@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Models\User;
 use App\Services\GmailTokenStore;
 use App\Services\OrderMailer;
+use App\Support\AppContext;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -71,15 +72,19 @@ class GmailConnectionController extends Controller
         $state = Crypt::encryptString(json_encode([
             'purpose' => 'gmail-sender',
             'uid' => $request->user()->id,
+            // Lie l'autorisation au site : un state ShopX rejoué avec le préfixe
+            // PharmaConnect (ou l'inverse) est refusé au retour.
+            'app' => AppContext::current(),
             'exp' => now()->addMinutes(10)->timestamp,
         ]));
 
         $url = $this->driver()
-            ->scopes([self::SCOPE])
+            ->setScopes(['openid', 'profile', 'email', self::SCOPE])
             ->with([
                 'access_type' => 'offline',
                 'prompt' => 'consent',
-                'state' => $state,
+                // Préfixé pour PharmaConnect : le retour revient dans sa base.
+                'state' => AppContext::state($state),
             ])
             ->redirect()
             ->getTargetUrl();
@@ -90,12 +95,13 @@ class GmailConnectionController extends Controller
     public function callback(Request $request): RedirectResponse
     {
         try {
-            $state = json_decode(Crypt::decryptString((string) $request->query('state')), true);
+            $state = json_decode(Crypt::decryptString(AppContext::stripState($request->query('state'))), true);
 
             $admin = User::find($state['uid'] ?? null);
 
             if (
                 ($state['purpose'] ?? null) !== 'gmail-sender' ||
+                ($state['app'] ?? AppContext::SHOPX) !== AppContext::current() ||
                 !$admin ||
                 $admin->role !== 'admin' ||
                 ($state['exp'] ?? 0) < now()->timestamp ||
@@ -157,7 +163,9 @@ class GmailConnectionController extends Controller
     private function back(string $status): RedirectResponse
     {
         return redirect()->away(
-            rtrim((string) config('services.frontend.url'), '/') . '/Admin?gmail=' . $status
+            rtrim((string) config('services.frontend.url'), '/')
+            . '/' . ltrim((string) config('services.google.gmail_return_path', '/Admin'), '/')
+            . '?gmail=' . $status
         );
     }
 }

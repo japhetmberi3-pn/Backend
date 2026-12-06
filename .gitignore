@@ -26,3 +26,4 @@ Homestead.json
 Homestead.yaml
 Thumbs.db
 .env.backup*
+.env.pharma
