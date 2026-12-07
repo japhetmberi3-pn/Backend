@@ -17,6 +17,9 @@ return [
 
     'name' => env('PHARMA_APP_NAME', 'PharmaConnect'),
 
+    // Fuseau des dates imprimées sur les reçus PDF.
+    'timezone' => env('PHARMA_TIMEZONE', 'Africa/Brazzaville'),
+
     'frontend_url' => env('PHARMA_FRONTEND_URL', 'http://127.0.0.1:3001'),
 
     'gmail_return_path' => env('PHARMA_GMAIL_RETURN_PATH', '/admin'),

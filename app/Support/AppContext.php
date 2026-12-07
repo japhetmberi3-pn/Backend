@@ -6,13 +6,15 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 
 /**
- * Quel site sert la requête en cours : ShopX (par défaut) ou PharmaConnect.
+ * Quel site sert la requête en cours : ShopX (par défaut), PharmaConnect ou son back-office.
  * Même code, mais PharmaConnect a sa propre base, son Gmail, son front et son app Reverb.
  */
 class AppContext
 {
     public const SHOPX = 'shopx';
     public const PHARMA = 'pharmaconnect';
+    /** Back-office MUZAYA : administre les données de PharmaConnect, ses comptes vivent dans la base « backoffice ». */
+    public const BACKOFFICE = 'pharmaconnect-admin';
 
     /** Préfixe du paramètre OAuth "state" : le retour de Google n'a ni en-tête ni token. */
     private const STATE_PREFIX = 'pharmaconnect:';
@@ -42,9 +44,21 @@ class AppContext
         return app()->bound('app.context') ? app('app.context') : self::SHOPX;
     }
 
+    /** Dossier de fichiers envoyés, séparé par application (ex. pharmaconnect/product-images). */
+    public static function storageDir(string $dir): string
+    {
+        return self::isPharma() ? 'pharmaconnect/' . $dir : $dir;
+    }
+
+    /** Données de PharmaConnect (le site PharmaConnect ou son back-office). */
     public static function isPharma(): bool
     {
-        return self::current() === self::PHARMA;
+        return in_array(self::current(), [self::PHARMA, self::BACKOFFICE], true);
+    }
+
+    public static function isBackoffice(): bool
+    {
+        return self::current() === self::BACKOFFICE;
     }
 
     public static function detect(Request $request): string
@@ -55,7 +69,11 @@ class AppContext
             $value = self::PHARMA;
         }
 
-        return $value === self::PHARMA ? self::PHARMA : self::SHOPX;
+        return match ($value) {
+            self::PHARMA => self::PHARMA,
+            self::BACKOFFICE => self::BACKOFFICE,
+            default => self::SHOPX,
+        };
     }
 
     /**
@@ -71,7 +89,12 @@ class AppContext
 
         app()->instance('app.context', $app);
 
-        if ($app !== self::PHARMA) {
+        // Jetons Sanctum : ceux du back-office vivent dans sa propre base.
+        \Laravel\Sanctum\Sanctum::usePersonalAccessTokenModel(
+            $app === self::BACKOFFICE ? \App\Models\Backoffice\BackofficeToken::class : \Laravel\Sanctum\PersonalAccessToken::class
+        );
+
+        if ($app === self::SHOPX) {
             config($shopx);
             DB::setDefaultConnection($shopx['database.default']);
 
@@ -99,6 +122,13 @@ class AppContext
         }
 
         DB::setDefaultConnection('pharma');
+
+        if ($app === self::BACKOFFICE) {
+            config([
+                'app.name' => config('backoffice.name'),
+                'services.frontend.url' => config('backoffice.frontend_url'),
+            ]);
+        }
     }
 
     /** "state" OAuth à envoyer à Google pour revenir dans le bon site. */

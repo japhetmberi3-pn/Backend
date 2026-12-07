@@ -64,6 +64,13 @@ class AuthController extends Controller
             ]);
         }
 
+        // Compte suspendu depuis le back-office.
+        if ($user->suspended_at) {
+            return response()->json([
+                'message' => 'Votre compte est suspendu. Contactez le support PharmaConnect.',
+            ], 403);
+        }
+
         $token = $user
             ->createToken('api-token')
             ->plainTextToken;

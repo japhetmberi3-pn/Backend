@@ -75,42 +75,131 @@ class OrderController extends Controller
      */
     public function show(Request $request, Order $order)
     {
-        $user = $request->user();
-
-        $authorized = false;
-
-        // Le client peut voir uniquement ses commandes.
-        if (
-            $user->role === 'client' &&
-            $order->user_id === $user->id
-        ) {
-            $authorized = true;
+        if (!$this->canView($request->user(), $order)) {
+            return response()->json([
+                'message' => 'Vous n’êtes pas autorisé à voir cette commande.',
+            ], 403);
         }
 
-        // L'admin peut voir toutes les commandes.
-        elseif ($user->role === 'admin') {
-            $authorized = true;
+        return response()->json(
+            $order->load($this->relationsFor($request->user()))
+        );
+    }
+
+    /**
+     * Reçu PDF de la commande (mPDF). Même contrôle d'accès que show() :
+     * le client, la pharmacie concernée (ses articles seulement) ou l'admin.
+     * ?download=1 force le téléchargement, sinon le PDF s'affiche dans le navigateur.
+     */
+    public function receipt(Request $request, Order $order)
+    {
+        if (!$this->canView($request->user(), $order)) {
+            return response()->json([
+                'message' => 'Vous n’êtes pas autorisé à voir cette commande.',
+            ], 403);
         }
 
-        // Le vendeur peut voir une commande
-        // si elle contient au moins un de ses produits.
-        elseif (
-            $user->role === 'vendeur' ||
-            $user->role === 'seller'
-        ) {
-            $authorized = $order->items()
+        return $this->pdfResponse($order->load($this->relationsFor($request->user())), $request->boolean('download'));
+    }
+
+    /**
+     * Aperçu du modèle de reçu (HTML du même gabarit que le PDF), montré avant l'impression.
+     */
+    public function receiptPreview(Request $request, Order $order)
+    {
+        if (!$this->canView($request->user(), $order)) {
+            return response()->json([
+                'message' => 'Vous n’êtes pas autorisé à voir cette commande.',
+            ], 403);
+        }
+
+        $order->load($this->relationsFor($request->user()));
+
+        return response()->json([
+            'tracking_number' => $order->tracking_number,
+            'html' => app(\App\Services\OrderReceiptPdf::class)->previewHtml($order),
+        ]);
+    }
+
+    /**
+     * Lien signé, valable 5 minutes, vers le PDF du reçu : le front l'ouvre dans un
+     * nouvel onglet (lecteur PDF du navigateur), comme les impressions d'Eduverse.
+     */
+    public function receiptLink(Request $request, Order $order)
+    {
+        if (!$this->canView($request->user(), $order)) {
+            return response()->json([
+                'message' => 'Vous n’êtes pas autorisé à voir cette commande.',
+            ], 403);
+        }
+
+        $params = ['order' => $order->id, 'u' => $request->user()->id];
+        if (\App\Support\AppContext::isPharma()) {
+            $params['app'] = \App\Support\AppContext::PHARMA;
+        }
+        if ($request->boolean('download')) {
+            $params['download'] = 1;
+        }
+
+        return response()->json([
+            'url' => \Illuminate\Support\Facades\URL::temporarySignedRoute('orders.receipt.signed', now()->addMinutes(5), $params),
+        ]);
+    }
+
+    /**
+     * PDF du reçu via le lien signé. Les droits de l'utilisateur sont revérifiés.
+     */
+    public function signedReceipt(Request $request, Order $order)
+    {
+        $user = \App\Models\User::find($request->query('u'));
+
+        if (!$user || !$this->canView($user, $order)) {
+            abort(403, 'Vous n’êtes pas autorisé à voir cette commande.');
+        }
+
+        return $this->pdfResponse($order->load($this->relationsFor($user)), $request->boolean('download'));
+    }
+
+    private function pdfResponse(Order $order, bool $download)
+    {
+        $pdf = app(\App\Services\OrderReceiptPdf::class)->render($order);
+        $name = 'recu-' . ($order->tracking_number ?? $order->id) . '.pdf';
+
+        return response($pdf, 200, [
+            'Content-Type' => 'application/pdf',
+            'Content-Disposition' => ($download ? 'attachment' : 'inline') . '; filename="' . $name . '"',
+            'Cache-Control' => 'private, no-store',
+            'X-Content-Type-Options' => 'nosniff',
+        ]);
+    }
+
+    /**
+     * Le client voit ses commandes, l'admin toutes, le vendeur celles
+     * qui contiennent au moins un de ses produits.
+     */
+    private function canView($user, Order $order): bool
+    {
+        if ($user->role === 'client') {
+            return $order->user_id === $user->id;
+        }
+
+        if ($user->role === 'admin') {
+            return true;
+        }
+
+        if ($user->role === 'vendeur' || $user->role === 'seller') {
+            return $order->items()
                 ->whereHas('product', function ($productQuery) use ($user) {
                     $productQuery->where('user_id', $user->id);
                 })
                 ->exists();
         }
 
-        if (!$authorized) {
-            return response()->json([
-                'message' => 'Vous n’êtes pas autorisé à voir cette commande.',
-            ], 403);
-        }
+        return false;
+    }
 
+    private function relationsFor($user): array
+    {
         $relations = [
             'user:id,name,email,role,profile_photo',
             'items.product.user:id,name,email,role,profile_photo',
@@ -118,16 +207,11 @@ class OrderController extends Controller
         ];
 
         // Le vendeur ne voit que ses propres articles.
-        if (
-            $user->role === 'vendeur' ||
-            $user->role === 'seller'
-        ) {
+        if ($user->role === 'vendeur' || $user->role === 'seller') {
             $relations['items'] = $this->onlySellerItems($user->id);
         }
 
-        return response()->json(
-            $order->load($relations)
-        );
+        return $relations;
     }
 
     /**

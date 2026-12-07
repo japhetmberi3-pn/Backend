@@ -19,6 +19,8 @@ class PaymentMethod extends Model
 
     protected $casts = [
         'enabled' => 'boolean',
+        // « À venir » : affiché grisé, ni sélectionnable ni activable (pas modifiable par l'API).
+        'coming_soon' => 'boolean',
         'position' => 'integer',
     ];
 

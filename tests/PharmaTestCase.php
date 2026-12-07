@@ -18,14 +18,25 @@ abstract class PharmaTestCase extends TestCase
 
     private static bool $pharmaMigrated = false;
 
-    protected $connectionsToTransact = ['mysql', 'pharma'];
+    protected $connectionsToTransact = ['mysql', 'pharma', 'backoffice'];
 
     protected function beforeRefreshingDatabase()
     {
         if (!self::$pharmaMigrated) {
             Artisan::call('migrate:fresh', ['--database' => 'pharma', '--force' => true]);
+            Artisan::call('migrate:fresh', ['--database' => 'backoffice', '--path' => 'database/migrations/backoffice', '--force' => true]);
             self::$pharmaMigrated = true;
         }
+    }
+
+    /** En-têtes d'une requête envoyée par le back-office. */
+    protected function backofficeHeaders(?string $token = null): array
+    {
+        return array_filter([
+            'X-App' => 'pharmaconnect-admin',
+            'Accept' => 'application/json',
+            'Authorization' => $token ? "Bearer {$token}" : null,
+        ]);
     }
 
     /** En-têtes d'une requête envoyée par le front PharmaConnect. */

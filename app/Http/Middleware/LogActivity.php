@@ -81,6 +81,11 @@ class LogActivity
     {
         $response = $next($request);
 
+        // Le back-office a ses propres journaux (base « backoffice »).
+        if (\App\Support\AppContext::isBackoffice()) {
+            return $response;
+        }
+
         try {
             $this->log($request, $response);
         } catch (Throwable $e) {

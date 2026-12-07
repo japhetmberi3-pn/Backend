@@ -489,7 +489,8 @@ class SecurityTest extends TestCase
         $owner = $this->getJson("/api/products/{$product->id}")->assertOk()->json('user');
 
         $this->assertSame(
-            ['id', 'name', 'email', 'role', 'profile_photo'],
+            // profile_photo_url : simple URL publique dérivée de profile_photo.
+            ['id', 'name', 'email', 'role', 'profile_photo', 'profile_photo_url'],
             array_keys($owner)
         );
     }

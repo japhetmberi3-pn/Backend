@@ -44,6 +44,16 @@ class User extends Authenticatable
      *
      * @return array<string, string>
      */
+    /** URL publique de la photo de profil, ajoutée au JSON. */
+    protected $appends = ['profile_photo_url'];
+
+    protected function profilePhotoUrl(): \Illuminate\Database\Eloquent\Casts\Attribute
+    {
+        return \Illuminate\Database\Eloquent\Casts\Attribute::get(
+            fn () => !empty($this->attributes['profile_photo']) ? asset('storage/' . $this->attributes['profile_photo']) : null
+        );
+    }
+
     protected function casts(): array
     {
         return [

@@ -15,6 +15,12 @@ return Application::configure(basePath: dirname(__DIR__))
         api: __DIR__ . '/../routes/api.php',
         commands: __DIR__ . '/../routes/console.php',
         health: '/up',
+        // Back-office PharmaConnect (MUZAYA) : /api/backoffice/*
+        then: function () {
+            \Illuminate\Support\Facades\Route::middleware('api')
+                ->prefix('api/backoffice')
+                ->group(base_path('routes/backoffice.php'));
+        },
     )
     ->withBroadcasting(
         __DIR__ . '/../routes/channels.php',
@@ -27,6 +33,7 @@ return Application::configure(basePath: dirname(__DIR__))
         $middleware->alias([
             'admin' => AdminMiddleware::class,
             'last.seen' => UpdateLastSeen::class,
+            'backoffice' => \App\Http\Middleware\EnsureBackoffice::class,
         ]);
 
         // ShopX ou PharmaConnect : choisit la base (laravel / pharmaconnect) avant tout le reste.

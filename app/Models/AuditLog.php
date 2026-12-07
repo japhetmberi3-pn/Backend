@@ -78,12 +78,15 @@ class AuditLog extends Model
 
             $request = app()->runningInConsole() && !app()->runningUnitTests() ? null : request();
             $actor = self::actor($model, $event);
+            // Action faite depuis le back-office : l'auteur est un membre de l'équipe MUZAYA.
+            $staff = $request?->user() instanceof \App\Models\Backoffice\StaffUser ? $request->user()->loadMissing('role') : null;
 
             (new static())->setConnection($model->getConnectionName())->fill([
-                'user_id' => $actor?->getKey(),
-                'actor_name' => $actor?->name ?? (app()->runningInConsole() && !app()->runningUnitTests() ? 'Console' : null),
-                'actor_email' => $actor?->email,
-                'actor_role' => $actor?->role,
+                'user_id' => $staff ? null : $actor?->getKey(),
+                'actor_name' => $staff ? $staff->name . ' (back-office)' : ($actor?->name ?? (app()->runningInConsole() && !app()->runningUnitTests() ? 'Console' : null)),
+                'actor_email' => $staff?->email ?? $actor?->email,
+                // Colonne de 20 caractères : « bo: » + slug du rôle.
+                'actor_role' => $staff ? Str::limit('bo:' . $staff->role?->slug, 20, '') : $actor?->role,
                 'event' => $event,
                 'auditable_type' => class_basename($model),
                 'auditable_id' => $model->getKey(),

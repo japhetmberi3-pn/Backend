@@ -64,7 +64,7 @@ class ActivityLog extends Model
                 'category' => Str::before($action, '.'),
                 'action' => $action,
                 'description' => Str::limit($description, 250),
-                'user_id' => $request?->user()?->id,
+                'user_id' => $request?->user() instanceof User ? $request->user()->id : null,
                 'method' => $request?->method(),
                 'path' => $request ? Str::limit('/' . ltrim($request->path(), '/'), 250) : null,
                 'ip' => $request?->ip(),

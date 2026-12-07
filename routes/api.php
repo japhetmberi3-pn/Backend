@@ -59,6 +59,7 @@ Route::middleware('throttle:auth')->group(function () {
 */
 
 Route::get('/products/search', [ProductController::class, 'search']);
+Route::get('/products/browse', [ProductController::class, 'browse'])->middleware('throttle:120,1');
 Route::get('/products/{product}', [ProductController::class, 'show']);
 
 
@@ -71,6 +72,12 @@ Route::post('/feedback', [FeedbackController::class, 'store'])->middleware('thro
 | ROUTES PROTÉGÉES
 |--------------------------------------------------------------------------
 */
+
+// Reçu PDF ouvert directement dans un onglet (lien signé et temporaire,
+// délivré par /orders/{order}/receipt-link : un onglet ne peut pas envoyer le jeton).
+Route::get('/receipts/{order}', [OrderController::class, 'signedReceipt'])
+    ->middleware(['signed', 'throttle:30,1'])
+    ->name('orders.receipt.signed');
 
 Route::middleware(['auth:sanctum', 'last.seen'])->group(function () {
 
@@ -182,6 +189,10 @@ Route::middleware(['auth:sanctum', 'last.seen'])->group(function () {
             '/products/{product}',
             [ProductController::class, 'destroy']
         );
+
+        // Photo du produit (multipart : champ « image »)
+        Route::post('/products/{product}/image', [\App\Http\Controllers\ProductImageController::class, 'store'])->middleware('throttle:30,1');
+        Route::delete('/products/{product}/image', [\App\Http\Controllers\ProductImageController::class, 'destroy']);
     });
 
 
@@ -248,6 +259,24 @@ Route::middleware(['auth:sanctum', 'last.seen'])->group(function () {
     Route::get(
         '/orders/{order}',
         [OrderController::class, 'show']
+    );
+
+    // Reçu PDF (mPDF)
+    Route::get(
+        '/orders/{order}/receipt',
+        [OrderController::class, 'receipt']
+    );
+
+    // Aperçu du modèle de reçu, avant impression
+    Route::get(
+        '/orders/{order}/receipt-preview',
+        [OrderController::class, 'receiptPreview']
+    );
+
+    // Lien signé (5 min) pour ouvrir ce PDF dans un nouvel onglet, comme Eduverse
+    Route::get(
+        '/orders/{order}/receipt-link',
+        [OrderController::class, 'receiptLink']
     );
 
     Route::patch(

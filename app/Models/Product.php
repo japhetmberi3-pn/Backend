@@ -25,7 +25,77 @@ class Product extends Model
         'description',
         'price',
         'stock',
+        'image',
+        // Fiche réglementaire (back-office, §7)
+        'dci',
+        'dosage',
+        'form',
+        'packaging',
+        'laboratory',
+        'barcode',
+        'prescription_required',
     ];
+
+    protected $casts = [
+        'prescription_required' => 'boolean',
+        'archived_at' => 'datetime',
+    ];
+
+    /** Produits visibles par le public : non archivés, pharmacie non suspendue. */
+    public function scopePubliclyVisible($query)
+    {
+        return $query->whereNull('archived_at')
+            ->where(fn ($q) => $q->whereNull('shop_id')->orWhereHas('shop', fn ($s) => $s->where('account_status', 'active')));
+    }
+
+    /** URL publique de la photo, ajoutée au JSON. */
+    protected $appends = ['image_url'];
+
+    protected static function booted(): void
+    {
+        // Journal des mouvements de stock (commande, ajustement de la pharmacie…) :
+        // sert au rapport « état du stock » envoyé 24 h après une baisse.
+        static::updated(function (Product $product) {
+            $old = (int) $product->getOriginal('stock');
+            $new = (int) $product->stock;
+
+            if ($old === $new) {
+                return;
+            }
+
+            $request = app()->runningInConsole() && !app()->runningUnitTests() ? null : request();
+
+            StockMovement::create([
+                'product_id' => $product->id,
+                'shop_id' => $product->shop_id,
+                // Un membre du back-office n'est pas un utilisateur PharmaConnect.
+                'user_id' => $request?->user() instanceof User ? $request->user()->id : null,
+                'old_stock' => $old,
+                'new_stock' => $new,
+                'change' => $new - $old,
+                'reason' => match (true) {
+                    $request?->is('api/orders') ?? false => 'commande',
+                    $request?->is('api/orders/*') ?? false => 'commande modifiée',
+                    $request === null => 'système',
+                    default => 'ajustement',
+                },
+            ]);
+        });
+
+        // Produit supprimé : sa photo aussi.
+        static::deleted(function (Product $product) {
+            if ($product->image) {
+                \Illuminate\Support\Facades\Storage::disk('public')->delete($product->image);
+            }
+        });
+    }
+
+    protected function imageUrl(): \Illuminate\Database\Eloquent\Casts\Attribute
+    {
+        return \Illuminate\Database\Eloquent\Casts\Attribute::get(
+            fn () => $this->image ? asset('storage/' . $this->image) : null
+        );
+    }
 
     /*
      * Un produit appartient à un utilisateur.

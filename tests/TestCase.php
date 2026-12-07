@@ -23,6 +23,7 @@ abstract class TestCase extends BaseTestCase
         if (isset(class_uses_recursive(static::class)[RefreshDatabase::class])) {
             $this->assertTestDatabase((string) config('database.connections.' . config('database.default') . '.database'));
             $this->assertTestDatabase((string) config('database.connections.pharma.database'));
+            $this->assertTestDatabase((string) config('database.connections.backoffice.database'));
         }
 
         return parent::setUpTraits();

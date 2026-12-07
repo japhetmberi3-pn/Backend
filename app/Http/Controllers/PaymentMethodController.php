@@ -11,8 +11,18 @@ class PaymentMethodController extends Controller
     /**
      * Modes de paiement proposés au client (Panier).
      */
-    public function available(): JsonResponse
+    public function available(Request $request): JsonResponse
     {
+        // ?all=1 (PharmaConnect) : aussi les modes « À venir », pour les afficher grisés.
+        // Sans paramètre (ShopX) : uniquement les modes activés, comme avant.
+        if ($request->boolean('all')) {
+            return response()->json(
+                PaymentMethod::where(fn ($q) => $q->where('enabled', true)->orWhere('coming_soon', true))
+                    ->orderBy('position')
+                    ->get(['code', 'name', 'description', 'enabled', 'coming_soon'])
+            );
+        }
+
         return response()->json(
             PaymentMethod::enabled()->get(['code', 'name', 'description'])
         );
@@ -38,6 +48,14 @@ class PaymentMethodController extends Controller
             'name' => ['sometimes', 'string', 'max:100'],
             'description' => ['sometimes', 'nullable', 'string', 'max:255'],
         ]);
+
+        // Un mode « À venir » n'est pas encore intégré : l'activer laisserait des clients
+        // choisir un paiement qui n'existe pas.
+        if (($validated['enabled'] ?? false) && $paymentMethod->coming_soon) {
+            return response()->json([
+                'message' => 'Ce mode de paiement n’est pas encore disponible (intégration à venir).',
+            ], 422);
+        }
 
         // Garder au moins un mode actif, sinon plus personne ne peut commander.
         if (

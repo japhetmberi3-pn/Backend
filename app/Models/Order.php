@@ -55,6 +55,37 @@ class Order extends Model
     // Pas de relation "paymentMethod" : en JSON elle s'appellerait
     // "payment_method" et écraserait le code du mode de paiement.
 
+    /** Caractères du n° de suivi : sans 0/O ni 1/I/L, pour être dicté ou recopié sans erreur. */
+    private const TRACKING_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
+
+    protected static function booted(): void
+    {
+        static::creating(function (Order $order) {
+            $order->tracking_number ??= self::newTrackingNumber($order->getConnection()->getName());
+        });
+    }
+
+    /**
+     * N° de suivi unique : préfixe de l'application, année-mois, 6 caractères aléatoires.
+     * Ex. PC-2612-K7M4XQ (PharmaConnect), SX-2612-… (ShopX). Non devinable à partir de l'id.
+     */
+    public static function newTrackingNumber(?string $connection = null, $date = null): string
+    {
+        $connection ??= config('database.default');
+        $prefix = $connection === 'pharma' ? 'PC' : 'SX';
+        $month = \Illuminate\Support\Carbon::parse($date ?? now())->format('ym');
+
+        do {
+            $random = '';
+            for ($i = 0; $i < 6; $i++) {
+                $random .= self::TRACKING_ALPHABET[random_int(0, strlen(self::TRACKING_ALPHABET) - 1)];
+            }
+            $number = "{$prefix}-{$month}-{$random}";
+        } while (\Illuminate\Support\Facades\DB::connection($connection)->table('orders')->where('tracking_number', $number)->exists());
+
+        return $number;
+    }
+
     public function user(): BelongsTo
     {
         return $this->belongsTo(User::class);

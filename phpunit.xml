@@ -28,6 +28,7 @@
 	<env name="DB_PORT" value="3307"/>
 	<env name="DB_DATABASE" value="laravel_test"/>
 	<env name="PHARMA_DB_DATABASE" value="pharmaconnect_test"/>
+	<env name="BACKOFFICE_DB_DATABASE" value="pharmaconnect_backoffice_test"/>
 	<env name="DB_USERNAME" value="root"/>
 	<env name="DB_PASSWORD" value=""/>	
 	<env name="DB_URL" value=""/>

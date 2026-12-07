@@ -99,6 +99,8 @@ class GoogleAuthController extends Controller
                 }
 
                 $user->google_id = $googleId;
+            } elseif ($user->suspended_at) {
+                return $this->redirectToFrontendWithError();
             } elseif ($user->google_id !== $googleId) {
                 // L'email appartient déjà à un autre compte Google.
                 Log::warning('Connexion Google : email déjà lié à un autre compte Google', [

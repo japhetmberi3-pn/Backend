@@ -35,7 +35,7 @@ class ProfileController extends Controller
 
         // Enregistrer la nouvelle photo
         $path = $request->file('profile_photo')
-            ->store('profile-photos', 'public');
+            ->store(\App\Support\AppContext::storageDir('profile-photos'), 'public');
 
         // Enregistrer le chemin dans la base de données
         $user->update([
@@ -46,9 +46,7 @@ class ProfileController extends Controller
         return response()->json([
             'message' => 'Photo de profil mise à jour avec succès.',
             'profile_photo' => $path,
-            'profile_photo_url' => url(
-                Storage::url($path)
-            ),
+            'profile_photo_url' => asset('storage/' . $path),
             'user' => $user->fresh(),
         ]);
     }

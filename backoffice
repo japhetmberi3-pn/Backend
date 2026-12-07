@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+# Back-office PharmaConnect : même serveur (php artisan serve --port=8001), sa propre base
+# « pharmaconnect_backoffice » pour les comptes de l'équipe, les rôles et les journaux.
+#   ./backoffice migrate                         →  crée / met à jour les tables du back-office
+#   ./backoffice admin moi@muzaya.cg --name="…"  →  crée le premier super administrateur
+cd "$(dirname "$0")" || exit 1
+case "${1:-}" in
+  migrate) shift; exec php artisan migrate --database=backoffice --path=database/migrations/backoffice "$@" ;;
+  admin)   shift; exec php artisan backoffice:admin "$@" ;;
+  *) echo "Usage : ./backoffice migrate | ./backoffice admin <email> [--name=…] [--role=…]"; exit 1 ;;
+esac

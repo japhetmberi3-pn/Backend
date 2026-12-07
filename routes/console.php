@@ -9,10 +9,15 @@ Artisan::command('inspire', function () {
 })->purpose('Display an inspiring quote');
 
 // Supprime de la base les tokens Sanctum expirés depuis plus de 24 h.
-Schedule::command('sanctum:prune-expired --hours=24')->daily();
+Schedule::command('tokens:prune --hours=24')->daily();
+Schedule::command('tokens:prune --app=pharmaconnect --hours=24')->dailyAt('00:10');
 
 // Renvoie les e-mails de commande restés en attente (Gmail indisponible).
 Schedule::command('emails:retry')->everyFifteenMinutes()->withoutOverlapping();
 
 // Même chose pour PharmaConnect (même backend, base « pharmaconnect »).
 Schedule::command('emails:retry --app=pharmaconnect')->everyFifteenMinutes()->withoutOverlapping();
+
+// État du stock : 24 h après une baisse, rapport à la pharmacie (notification + e-mail).
+// Vérifié toutes les heures pour partir au plus tard une heure après l'échéance.
+Schedule::command('stock:report --app=pharmaconnect')->hourly()->withoutOverlapping();
