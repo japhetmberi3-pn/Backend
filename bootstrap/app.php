@@ -43,6 +43,9 @@ return Application::configure(basePath: dirname(__DIR__))
         // Journal d'activité (table activity_logs, onglet « Journal » de l'admin).
         $middleware->api(append: [LogActivity::class]);
 
+        // En-têtes de sécurité (version de PHP masquée, nosniff, pas d'iframe).
+        $middleware->append(\App\Http\Middleware\ApiSecurityHeaders::class);
+
         $middleware->redirectGuestsTo(function (Request $request) {
             return null;
         });

@@ -22,7 +22,7 @@ public function index(Request $request)
     $user = $request->user();
 
     // Recherche envoyée par le frontend
-    $search = trim($request->query('q', ''));
+    $search = self::text($request->query('q'));
 
     /*
      * Construction de la requête de base.
@@ -164,7 +164,7 @@ public function index(Request $request)
 
     public function search(Request $request)
     {
-        $query = trim($request->query('q', ''));
+        $query = self::text($request->query('q'));
 
         if ($query === '') {
             return response()->json([]);
@@ -350,5 +350,11 @@ public function index(Request $request)
         return response()->json([
             'message' => 'Produit supprimé avec succès.',
         ]);
+    }
+
+    /** Texte de recherche : un paramètre envoyé sous forme de tableau (q[]=…) est ignoré. */
+    private static function text(mixed $value): string
+    {
+        return is_string($value) ? trim($value) : '';
     }
 }

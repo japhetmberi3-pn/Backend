@@ -138,9 +138,9 @@ class AppContext
     }
 
     /** Retire le préfixe du site d'un "state" OAuth reçu. */
-    public static function stripState(?string $state): string
+    public static function stripState(mixed $state): string
     {
-        $state = (string) $state;
+        $state = is_string($state) ? $state : '';
 
         return str_starts_with($state, self::STATE_PREFIX) ? substr($state, strlen(self::STATE_PREFIX)) : $state;
     }
