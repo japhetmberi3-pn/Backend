@@ -16,7 +16,7 @@ class StaffAuditLog extends Model
 
     public const UPDATED_AT = null;
 
-    protected $fillable = ['staff_user_id', 'actor_name', 'actor_role', 'action', 'target_type', 'target_id', 'target_label', 'old_values', 'new_values', 'reason', 'ip', 'user_agent'];
+    protected $fillable = ['staff_user_id', 'shop_id', 'actor_name', 'actor_role', 'action', 'target_type', 'target_id', 'target_label', 'old_values', 'new_values', 'reason', 'ip', 'user_agent'];
 
     protected $casts = ['old_values' => 'array', 'new_values' => 'array', 'created_at' => 'datetime'];
 
@@ -34,8 +34,10 @@ class StaffAuditLog extends Model
 
         return static::create([
             'staff_user_id' => $actor?->id,
+            // Action faite dans l'espace d'une officine : journal de l'activité des employés.
+            'shop_id' => $request->attributes->get('officine_shop_id'),
             'actor_name' => $actor?->name,
-            'actor_role' => $actor?->role?->slug,
+            'actor_role' => $request->attributes->get('officine_role') ?? $actor?->role?->slug,
             'action' => $action,
             'target_type' => $target ? class_basename($target) : null,
             'target_id' => $target?->getKey(),

@@ -286,6 +286,12 @@ class OrderController extends Controller
 
     public function store(Request $request)
     {
+        // Règles de la plateforme (module Paramètres du back-office).
+        abort_if(\App\Services\Settings::bool('maintenance_mode'), 503, 'La plateforme est en maintenance : les commandes reprendront très bientôt.');
+        if ($request->input('order_type') === 'delivery' && !\App\Services\Settings::bool('delivery_enabled')) {
+            return response()->json(['message' => 'La livraison n’est pas proposée pour le moment : choisissez le retrait en pharmacie.', 'errors' => ['order_type' => ['Livraison indisponible.']]], 422);
+        }
+
         $validated = $request->validate([
             // =========================================================
             // PRODUITS
@@ -306,6 +312,7 @@ class OrderController extends Controller
                 'required',
                 'integer',
                 'min:1',
+                'max:' . (int) \App\Services\Settings::get('max_quantity_per_item'),
             ],
 
             // =========================================================
@@ -423,6 +430,16 @@ class OrderController extends Controller
         $items = $validated['items'];
         $client = $request->user();
 
+        // Montant minimum d'une commande (prix actuels des produits).
+        $minimum = (int) \App\Services\Settings::get('min_order_amount');
+        if ($minimum > 0) {
+            $prices = \App\Models\Product::whereIn('id', collect($items)->pluck('product_id'))->pluck('price', 'id');
+            $amount = collect($items)->sum(fn ($i) => (float) ($prices[$i['product_id']] ?? 0) * (int) $i['quantity']);
+            if ($amount < $minimum) {
+                return response()->json(['message' => 'Montant minimum d’une commande : ' . number_format($minimum, 0, ',', ' ') . ' FCFA.'], 422);
+            }
+        }
+
         $paymentMethod = $validated['payment_method']
             ?? PaymentMethod::enabled()->value('code');
 
@@ -490,13 +507,16 @@ class OrderController extends Controller
                 // =====================================================
                 foreach ($items as $itemData) {
                     // Verrouiller le produit pendant la transaction
-                    $product = Product::lockForUpdate()
+                    // Produit archivé ou pharmacie suspendue : plus commandable,
+                    // même par un appel direct à l'API.
+                    $product = Product::publiclyVisible()
+                        ->lockForUpdate()
                         ->find($itemData['product_id']);
 
                     if (!$product) {
                         abort(
                             422,
-                            'Le produit demandé n’existe plus.'
+                            'Ce produit n’est plus disponible à la vente.'
                         );
                     }
 

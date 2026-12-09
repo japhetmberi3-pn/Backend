@@ -20,7 +20,8 @@ class AdminController extends Controller
 {
     public function index(): JsonResponse
     {
-        return response()->json(StaffUser::with('role:id,slug,name')->orderBy('name')->get()->map(fn ($s) => $this->row($s)));
+        // Équipe MUZAYA seulement ; les employés d'officine se gèrent dans le dossier de leur pharmacie.
+        return response()->json(StaffUser::with('role:id,slug,name,scope')->whereHas('role', fn ($r) => $r->where('scope', Role::PLATFORM))->orderBy('name')->get()->map(fn ($s) => $this->row($s)));
     }
 
     public function store(Request $request): JsonResponse
@@ -28,7 +29,7 @@ class AdminController extends Controller
         $data = $request->validate([
             'name' => ['required', 'string', 'max:150'],
             'email' => ['required', 'email', 'max:255', Rule::unique('backoffice.staff_users', 'email')],
-            'role_id' => ['required', 'integer', Rule::exists('backoffice.roles', 'id')],
+            'role_id' => ['required', 'integer', Rule::exists('backoffice.roles', 'id')->where('scope', Role::PLATFORM)],
             'password' => ['required', Password::min(10)->letters()->numbers()],
         ]);
         $this->guardSuperAdminRole($request, (int) $data['role_id']);
@@ -43,10 +44,12 @@ class AdminController extends Controller
     {
         $data = $request->validate([
             'name' => ['sometimes', 'required', 'string', 'max:150'],
-            'role_id' => ['sometimes', 'integer', Rule::exists('backoffice.roles', 'id')],
+            'role_id' => ['sometimes', 'integer', Rule::exists('backoffice.roles', 'id')->where('scope', Role::PLATFORM)],
             'active' => ['sometimes', 'boolean'],
             'reason' => ['required', 'string', 'min:3', 'max:2000'],
         ]);
+
+        $this->guardSuperAdminTarget($request, $admin);
 
         $me = $request->user();
         if ($admin->id === $me->id && (array_key_exists('role_id', $data) || ($data['active'] ?? true) === false)) {
@@ -88,6 +91,8 @@ class AdminController extends Controller
             'reason' => ['required', 'string', 'min:3', 'max:2000'],
         ]);
 
+        $this->guardSuperAdminTarget($request, $admin);
+
         $admin->forceFill(['password' => $data['password'], 'password_changed_at' => null])->save();
         $admin->tokens()->delete();
         StaffAuditLog::record('admin.password_reset', $admin, null, null, $data['reason'], $admin->name);
@@ -98,6 +103,15 @@ class AdminController extends Controller
     public function logins(StaffUser $admin): JsonResponse
     {
         return response()->json(StaffLoginLog::where('staff_user_id', $admin->id)->latest('created_at')->limit(50)->get());
+    }
+
+    /**
+     * Seul un super administrateur peut modifier, désactiver ou réinitialiser un super administrateur
+     * (sinon un rôle « gestion des comptes » pourrait prendre le contrôle du back-office).
+     */
+    private function guardSuperAdminTarget(Request $request, StaffUser $admin): void
+    {
+        abort_if($admin->isSuperAdmin() && !$request->user()->isSuperAdmin(), 403, 'Seul un super administrateur peut modifier un super administrateur.');
     }
 
     /** Seul un super administrateur peut donner le rôle de super administrateur. */

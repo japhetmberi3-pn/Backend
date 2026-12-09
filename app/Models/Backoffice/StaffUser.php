@@ -3,12 +3,15 @@
 namespace App\Models\Backoffice;
 
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Laravel\Sanctum\HasApiTokens;
 
 /**
- * Membre de l'équipe MUZAYA (compte du back-office, base « backoffice »).
- * Rien à voir avec les utilisateurs de PharmaConnect (clients, pharmacies).
+ * Compte du back-office unique (base « backoffice ») :
+ * - équipe MUZAYA : rôle « plateforme » (role_id), visibilité globale selon ses permissions ;
+ * - équipe d'officine : rattachée à une ou plusieurs pharmacies (staff_pharmacy), un rôle d'officine par pharmacie.
+ * Un même compte peut cumuler les deux. Distinct des comptes clients/pharmaciens du site PharmaConnect.
  */
 class StaffUser extends Authenticatable
 {
@@ -32,19 +35,59 @@ class StaffUser extends Authenticatable
         return $this->belongsTo(Role::class);
     }
 
+    public function pharmacies(): HasMany
+    {
+        return $this->hasMany(StaffPharmacy::class);
+    }
+
     public function isSuperAdmin(): bool
     {
         return $this->role?->slug === Role::SUPER_ADMIN;
     }
 
-    /** Liste des permissions (toutes pour le super administrateur). */
+    /** Membre de l'équipe MUZAYA (rôle plateforme). */
+    public function isPlatform(): bool
+    {
+        return $this->role_id !== null && ($this->role?->scope ?? Role::PLATFORM) === Role::PLATFORM;
+    }
+
+    /** Permissions « plateforme » (toutes pour le super administrateur). */
     public function permissionSlugs(): array
     {
         if ($this->isSuperAdmin()) {
-            return Permission::pluck('slug')->all();
+            return Permission::where('scope', Role::PLATFORM)->pluck('slug')->all();
         }
 
-        return $this->role?->permissions()->pluck('slug')->all() ?? [];
+        return $this->isPlatform() ? $this->role->permissions()->where('scope', Role::PLATFORM)->pluck('slug')->all() : [];
+    }
+
+    /** Rattachement actif à une pharmacie. */
+    public function membership(int $shopId): ?StaffPharmacy
+    {
+        return $this->pharmacies()->with('role.permissions')->where('shop_id', $shopId)->where('active', true)->first();
+    }
+
+    /**
+     * Permissions dans une pharmacie : celles du rôle d'officine ; pour l'équipe MUZAYA,
+     * tout pour le super administrateur, consultation seule avec « pharmacies.view » (§19).
+     */
+    public function pharmacyPermissions(int $shopId): array
+    {
+        $all = fn () => Permission::where('scope', Role::PHARMACY)->pluck('slug');
+        if ($this->isSuperAdmin()) {
+            return $all()->all();
+        }
+        $own = $this->membership($shopId)?->role?->permissions->where('scope', Role::PHARMACY)->pluck('slug') ?? collect();
+        if ($this->isPlatform() && $this->hasPermission('pharmacies.view')) {
+            $own = $own->merge($all()->filter(fn ($p) => $p === 'officine.dashboard' || str_ends_with($p, '.view')));
+        }
+
+        return $own->unique()->values()->all();
+    }
+
+    public function canInPharmacy(int $shopId, string $permission): bool
+    {
+        return in_array($permission, $this->pharmacyPermissions($shopId), true);
     }
 
     public function hasPermission(string $slug): bool
@@ -61,9 +104,26 @@ class StaffUser extends Authenticatable
             'id' => $this->id,
             'name' => $this->name,
             'email' => $this->email,
-            'role' => ['slug' => $this->role?->slug, 'name' => $this->role?->name],
+            'role' => $this->isPlatform() ? ['slug' => $this->role?->slug, 'name' => $this->role?->name] : null,
+            'platform' => $this->isPlatform(),
             'permissions' => $this->permissionSlugs(),
+            // Espaces d'officine accessibles (pharmacies actives et visibles côté données).
+            'pharmacies' => $this->pharmaciesProfile(),
             'last_login_at' => $this->last_login_at,
         ];
+    }
+
+    /** Pharmacies rattachées, avec le rôle et les permissions dans chacune. */
+    public function pharmaciesProfile(): array
+    {
+        $links = $this->pharmacies()->with('role')->where('active', true)->get();
+        $names = \App\Models\Shop::on('pharma')->whereIn('id', $links->pluck('shop_id'))->pluck('name', 'id');
+
+        return $links->filter(fn ($l) => isset($names[$l->shop_id]))->map(fn ($l) => [
+            'id' => $l->shop_id,
+            'name' => $names[$l->shop_id],
+            'role' => ['slug' => $l->role->slug, 'name' => $l->role->name],
+            'permissions' => $this->pharmacyPermissions($l->shop_id),
+        ])->values()->all();
     }
 }

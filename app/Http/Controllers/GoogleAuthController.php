@@ -81,6 +81,11 @@ class GoogleAuthController extends Controller
             $user = User::where('google_id', $googleId)->first()
                 ?? User::where('email', $email)->first();
 
+            if (!$user && (!\App\Services\Settings::bool('client_registration_open') || \App\Services\Settings::bool('maintenance_mode'))) {
+                // Inscriptions fermées : pas de nouveau compte par Google non plus.
+                return $this->redirectToFrontendWithError();
+            }
+
             if (!$user) {
                 $user = User::create([
                     'name' => $googleUser->getName() ?: $email,

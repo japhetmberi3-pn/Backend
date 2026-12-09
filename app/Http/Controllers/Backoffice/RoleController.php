@@ -20,10 +20,13 @@ class RoleController extends Controller
     {
         return response()->json([
             'roles' => Role::with('permissions:id,slug')->withCount('staff')->orderBy('id')->get()->map(fn ($r) => [
-                ...$r->only(['id', 'slug', 'name', 'description', 'is_system', 'staff_count']),
-                'permissions' => $r->slug === Role::SUPER_ADMIN ? Permission::pluck('slug') : $r->permissions->pluck('slug'),
+                ...$r->only(['id', 'slug', 'scope', 'name', 'description', 'is_system']),
+                // Équipe MUZAYA : comptes ; officine : rattachements aux pharmacies.
+                'staff_count' => $r->scope === Role::PHARMACY ? \App\Models\Backoffice\StaffPharmacy::where('role_id', $r->id)->count() : $r->staff_count,
+                'permissions' => $r->slug === Role::SUPER_ADMIN ? Permission::where('scope', Role::PLATFORM)->pluck('slug') : $r->permissions->pluck('slug'),
             ]),
-            'permissions' => Permission::orderBy('id')->get(['slug', 'label', 'group'])->groupBy('group'),
+            'permissions' => Permission::where('scope', Role::PLATFORM)->orderBy('id')->get(['slug', 'label', 'group'])->groupBy('group'),
+            'pharmacy_permissions' => Permission::where('scope', Role::PHARMACY)->orderBy('id')->get(['slug', 'label', 'group'])->groupBy('group'),
         ]);
     }
 
@@ -32,14 +35,17 @@ class RoleController extends Controller
         $data = $request->validate([
             'name' => ['required', 'string', 'max:100'],
             'description' => ['nullable', 'string', 'max:255'],
+            'scope' => ['nullable', Rule::in([Role::PLATFORM, Role::PHARMACY])],
             'permissions' => ['array'],
-            'permissions.*' => ['string', Rule::exists('backoffice.permissions', 'slug')],
+            'permissions.*' => ['string', Rule::exists('backoffice.permissions', 'slug')->where('scope', $request->input('scope', Role::PLATFORM))],
         ]);
+
+        $this->guardSensitivePermissions($request, $data['permissions'] ?? []);
 
         $slug = Str::slug($data['name'], '_');
         abort_if(Role::where('slug', $slug)->exists(), 422, 'Un rôle porte déjà ce nom.');
 
-        $role = Role::create(['slug' => $slug, 'name' => $data['name'], 'description' => $data['description'] ?? null]);
+        $role = Role::create(['slug' => $slug, 'scope' => $data['scope'] ?? Role::PLATFORM, 'name' => $data['name'], 'description' => $data['description'] ?? null]);
         $role->permissions()->sync(Permission::whereIn('slug', $data['permissions'] ?? [])->pluck('id'));
         StaffAuditLog::record('role.created', $role, null, ['permissions' => $data['permissions'] ?? []]);
 
@@ -54,8 +60,11 @@ class RoleController extends Controller
             'name' => ['sometimes', 'required', 'string', 'max:100'],
             'description' => ['sometimes', 'nullable', 'string', 'max:255'],
             'permissions' => ['sometimes', 'array'],
-            'permissions.*' => ['string', Rule::exists('backoffice.permissions', 'slug')],
+            // Un rôle ne reçoit que des permissions de sa portée (MUZAYA ou officine).
+            'permissions.*' => ['string', Rule::exists('backoffice.permissions', 'slug')->where('scope', $role->scope ?? Role::PLATFORM)],
         ]);
+
+        $this->guardSensitivePermissions($request, $data['permissions'] ?? []);
 
         $old = ['permissions' => $role->permissions()->pluck('slug')->all()];
         if (!$role->is_system) {
@@ -69,10 +78,20 @@ class RoleController extends Controller
         return response()->json(['message' => 'Permissions enregistrées.']);
     }
 
+    /** Les permissions qui donnent le contrôle des comptes ne sont accordées que par un super administrateur. */
+    private function guardSensitivePermissions(Request $request, array $permissions): void
+    {
+        abort_if(
+            array_intersect($permissions, ['admins.manage', 'roles.manage']) && !$request->user()->isSuperAdmin(),
+            403,
+            'Seul un super administrateur peut accorder la gestion des comptes ou des rôles.'
+        );
+    }
+
     public function destroy(Role $role): JsonResponse
     {
         abort_if($role->is_system, 422, 'Les rôles prévus par le cahier des charges ne peuvent pas être supprimés.');
-        abort_if($role->staff()->exists(), 422, 'Ce rôle est encore attribué à des administrateurs.');
+        abort_if($role->staff()->exists() || \App\Models\Backoffice\StaffPharmacy::where('role_id', $role->id)->exists(), 422, 'Ce rôle est encore attribué.');
 
         StaffAuditLog::record('role.deleted', $role, ['name' => $role->name], null);
         $role->delete();

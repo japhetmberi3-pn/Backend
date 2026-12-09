@@ -65,7 +65,7 @@ class OrderReceiptPdf
 
         $mpdf->SetHTMLFooter(
             '<table width="100%" style="font-size:8pt;color:#7a8a87;border-top:0.2mm solid #e3e8e6;padding-top:2mm"><tr>'
-            . '<td>' . e($data['brand']) . ' · N° de suivi ' . e($data['tracking']) . '</td>'
+            . '<td>' . e($data['brand']) . ' · N° de suivi ' . e($data['tracking']) . ($data['legal'] ? '<br>' . e($data['legal']) : '') . '</td>'
             . '<td align="right">Page {PAGENO}/{nbpg}</td></tr></table>'
         );
 
@@ -127,7 +127,9 @@ class OrderReceiptPdf
         $cancelled = $order->status === 'cancelled';
 
         return [
-            'brand' => AppContext::isPharma() ? 'PharmaConnect' : 'ShopX',
+            'brand' => AppContext::isPharma() ? \App\Services\Settings::get('platform_name') : 'ShopX',
+            // Mentions légales (Paramètres) : raison sociale, RCCM, NIU, adresse.
+            'legal' => AppContext::isPharma() ? collect([\App\Services\Settings::get('company_name'), \App\Services\Settings::get('company_rccm') ? 'RCCM ' . \App\Services\Settings::get('company_rccm') : null, \App\Services\Settings::get('company_niu') ? 'NIU ' . \App\Services\Settings::get('company_niu') : null, \App\Services\Settings::get('company_address')])->filter()->implode(' · ') : null,
             'tagline' => AppContext::isPharma() ? 'Pharmacies et médicaments · Congo-Brazzaville' : 'Marketplace',
             'tracking' => $order->tracking_number ?? ('#' . $order->id),
             'order' => $order,

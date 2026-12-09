@@ -5,7 +5,12 @@ namespace App\Http\Controllers\Backoffice;
 use App\Http\Controllers\Backoffice\Concerns\ShopDetails;
 use App\Http\Controllers\Controller;
 use App\Models\AuditLog;
+use App\Models\Backoffice\Role;
 use App\Models\Backoffice\StaffAuditLog;
+use App\Models\Backoffice\StaffPharmacy;
+use App\Models\Backoffice\StaffUser;
+use Illuminate\Support\Str;
+use Illuminate\Validation\Rules\Password;
 use App\Models\Order;
 use App\Models\Product;
 use App\Models\Shop;
@@ -30,6 +35,7 @@ class PharmacyController extends Controller
             'q' => ['nullable', 'string', 'max:100'],
             'verification' => ['nullable', Rule::in(self::VERIFICATION)],
             'account' => ['nullable', Rule::in(['active', 'suspended'])],
+            'certified' => ['nullable', 'boolean'],
             'per_page' => ['nullable', 'integer', 'min:5', 'max:100'],
         ]);
 
@@ -40,6 +46,7 @@ class PharmacyController extends Controller
                 ->orWhereHas('user', fn ($u) => $u->where('name', 'like', $like)->orWhere('email', 'like', $like))))
             ->when($v['verification'] ?? null, fn ($q, $s) => $q->where('verification_status', $s))
             ->when($v['account'] ?? null, fn ($q, $s) => $q->where('account_status', $s))
+            ->when(isset($v['certified']), fn ($q) => $v['certified'] ? $q->whereNotNull('certified_at') : $q->whereNull('certified_at'))
             ->latest()
             ->paginate($v['per_page'] ?? 20);
 
@@ -73,10 +80,15 @@ class PharmacyController extends Controller
 
         return response()->json([
             'pharmacy' => $this->shopRow($shop),
+            'certification' => [
+                'certified_at' => $shop->certified_at,
+                'products_on_sale' => \App\Services\PharmacyCertification::productCount($shop->id),
+                'threshold' => \App\Services\PharmacyCertification::threshold(),
+            ],
             'stats' => [
                 'products' => $shop->products_count,
                 'out_of_stock' => $products->where('stock', '<=', 0)->count(),
-                'low_stock' => $products->whereBetween('stock', [1, \App\Models\StockReport::LOW_STOCK])->count(),
+                'low_stock' => $products->whereBetween('stock', [1, \App\Models\StockReport::lowStock()])->count(),
                 'orders' => $orderIds->count(),
                 'reservations' => Order::whereIn('id', $orderIds)->where('order_type', 'purchase')->count(),
                 'revenue' => (float) DB::table('order_items')->join('products', 'products.id', '=', 'order_items.product_id')
@@ -87,6 +99,11 @@ class PharmacyController extends Controller
             'products' => $products,
             'orders' => $orders,
             'history' => $this->history($shop),
+            // Équipe de l'officine dans le back-office (titulaire, employés).
+            'team' => StaffPharmacy::with(['staff', 'role'])->where('shop_id', $shop->id)->get()->map(fn ($m) => [
+                'id' => $m->id, 'name' => $m->staff->name, 'email' => $m->staff->email,
+                'role' => $m->role->only(['slug', 'name']), 'active' => $m->active && $m->staff->active, 'last_login_at' => $m->staff->last_login_at,
+            ])->values(),
         ]);
     }
 
@@ -153,6 +170,53 @@ class PharmacyController extends Controller
         StaffAuditLog::record('pharmacy.updated', $shop, $old, $changes, $data['reason']);
 
         return response()->json(['message' => 'Informations mises à jour.', 'pharmacy' => $this->shopRow($shop->load('user'))]);
+    }
+
+    /** Position sur la carte (plan d'accès, itinéraire, « Autour de moi »). */
+    public function location(Request $request, Shop $shop): JsonResponse
+    {
+        $data = $request->validate([
+            'latitude' => ['present', 'nullable', 'required_with:longitude', 'numeric', 'between:-5.2,3.9'],
+            'longitude' => ['present', 'nullable', 'required_with:latitude', 'numeric', 'between:11,18.7'],
+            'reason' => ['nullable', 'string', 'max:500'],
+        ], [
+            'latitude.between' => 'La position doit se trouver en République du Congo.',
+            'longitude.between' => 'La position doit se trouver en République du Congo.',
+        ]);
+
+        $old = $shop->only(['latitude', 'longitude']);
+        $shop->forceFill(['latitude' => $data['latitude'], 'longitude' => $data['longitude']])->save();
+        StaffAuditLog::record('pharmacy.location', $shop, $old, $shop->only(['latitude', 'longitude']), $data['reason'] ?? null);
+
+        return response()->json(['message' => $data['latitude'] === null ? 'Position retirée.' : 'Position enregistrée.', 'pharmacy' => $this->shopRow($shop->load('user'))]);
+    }
+
+    /**
+     * Nommer le pharmacien titulaire (§3.3) : crée son compte du back-office, ou rattache un compte
+     * existant ; il gère ensuite lui-même ses employés dans l'espace de son officine.
+     */
+    public function appointOwner(Request $request, Shop $shop): JsonResponse
+    {
+        $data = $request->validate([
+            'name' => ['required', 'string', 'max:150'],
+            'email' => ['required', 'email', 'max:255'],
+            'password' => ['nullable', Password::min(10)->letters()->numbers()],
+        ]);
+        $role = Role::where('slug', Role::TITULAIRE)->firstOrFail();
+        $email = Str::lower($data['email']);
+        $staff = StaffUser::where('email', $email)->first();
+
+        if ($staff?->isSuperAdmin()) {
+            return response()->json(['message' => 'Ce compte est celui d’un super administrateur.'], 422);
+        }
+        if (!$staff && empty($data['password'])) {
+            return response()->json(['message' => 'Indiquez un mot de passe provisoire.', 'errors' => ['password' => ['Indiquez un mot de passe provisoire.']]], 422);
+        }
+        $staff ??= StaffUser::create(['name' => $data['name'], 'email' => $email, 'password' => $data['password'], 'role_id' => null, 'active' => true]);
+        StaffPharmacy::updateOrCreate(['staff_user_id' => $staff->id, 'shop_id' => $shop->id], ['role_id' => $role->id, 'active' => true]);
+        StaffAuditLog::record('pharmacy.owner_appointed', $shop, null, ['titulaire' => $staff->name . ' <' . $staff->email . '>']);
+
+        return response()->json(['message' => $staff->wasRecentlyCreated ? 'Compte du titulaire créé.' : 'Compte existant nommé titulaire.'], 201);
     }
 
     private function history(Shop $shop): array

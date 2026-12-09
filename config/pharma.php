@@ -22,6 +22,9 @@ return [
 
     'frontend_url' => env('PHARMA_FRONTEND_URL', 'http://127.0.0.1:3001'),
 
+    // Certification PharmaConnect : nombre de produits en vente à atteindre.
+    'certification_min_products' => (int) env('PHARMA_CERTIFICATION_MIN_PRODUCTS', 50),
+
     'gmail_return_path' => env('PHARMA_GMAIL_RETURN_PATH', '/admin'),
 
     'gmail_token_file' => env('PHARMA_GMAIL_TOKEN_FILE', 'gmail-sender-pharma.json'),

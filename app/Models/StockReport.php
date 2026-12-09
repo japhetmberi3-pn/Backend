@@ -16,6 +16,12 @@ class StockReport extends Model
     /** Même seuil que le front (« Stock faible » à 5 ou moins). */
     public const LOW_STOCK = 5;
 
+    /** Seuil de stock faible (réglable dans Paramètres). */
+    public static function lowStock(): int
+    {
+        return (int) \App\Services\Settings::get('low_stock_threshold', self::LOW_STOCK);
+    }
+
     protected $fillable = ['shop_id', 'user_id', 'period_start', 'period_end', 'lines', 'watch', 'emailed_at', 'attempts', 'last_error'];
 
     protected $casts = [
@@ -28,7 +34,7 @@ class StockReport extends Model
 
     public static function state(int $stock): string
     {
-        return $stock <= 0 ? 'Rupture' : ($stock <= self::LOW_STOCK ? 'Stock faible' : 'En stock');
+        return $stock <= 0 ? 'Rupture' : ($stock <= self::lowStock() ? 'Stock faible' : 'En stock');
     }
 
     public function user(): BelongsTo

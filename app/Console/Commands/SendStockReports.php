@@ -12,7 +12,7 @@ use Illuminate\Console\Command;
  */
 class SendStockReports extends Command
 {
-    protected $signature = 'stock:report {--app=shopx : shopx ou pharmaconnect} {--hours=24 : délai après la première baisse}';
+    protected $signature = 'stock:report {--app=shopx : shopx ou pharmaconnect} {--hours= : délai après la première baisse (défaut : Paramètres)}';
 
     protected $description = 'Envoie le rapport d’état du stock aux pharmacies dont le stock a baissé';
 
@@ -20,7 +20,7 @@ class SendStockReports extends Command
     {
         AppContext::use($this->option('app') === AppContext::PHARMA ? AppContext::PHARMA : AppContext::SHOPX);
 
-        $r = $reporter->run(max(1, (int) $this->option('hours')));
+        $r = $reporter->run(max(1, (int) ($this->option('hours') ?: \App\Services\Settings::get('stock_report_delay_hours', 24))));
 
         $this->info("Rapports créés : {$r['reports']} · e-mails envoyés : {$r['emailed']} · e-mails en échec : {$r['failed']}");
 

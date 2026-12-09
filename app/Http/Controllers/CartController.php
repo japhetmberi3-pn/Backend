@@ -42,7 +42,9 @@ class CartController extends Controller
             'user_id' => $request->user()->id,
         ]);
 
-        $product = Product::findOrFail($validated['product_id']);
+        // Produit archivé ou pharmacie suspendue : ne peut plus être ajouté.
+        $product = Product::publiclyVisible()->find($validated['product_id']);
+        abort_unless($product, 422, 'Ce produit n’est plus disponible à la vente.');
 
         $item = CartItem::where('cart_id', $cart->id)
             ->where('product_id', $product->id)

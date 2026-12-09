@@ -31,7 +31,7 @@ class AuthController extends Controller
         $email = Str::lower($data['email']);
         $key = 'backoffice-login:' . $email . '|' . $request->ip();
 
-        if (RateLimiter::tooManyAttempts($key, config('backoffice.max_login_attempts'))) {
+        if (RateLimiter::tooManyAttempts($key, \App\Services\Settings::get('backoffice_max_login_attempts'))) {
             $this->log($email, null, false, 'bloqué (trop de tentatives)', $request);
             $minutes = (int) ceil(RateLimiter::availableIn($key) / 60);
 
@@ -41,7 +41,7 @@ class AuthController extends Controller
         $user = StaffUser::where('email', $email)->first();
 
         if (!$user || !Hash::check($data['password'], $user->password)) {
-            RateLimiter::hit($key, 15 * 60);
+            RateLimiter::hit($key, (int) \App\Services\Settings::get('backoffice_lockout_minutes') * 60);
             $this->log($email, $user?->id, false, 'identifiants incorrects', $request);
 
             return response()->json(['message' => 'Identifiants incorrects.'], 422);
@@ -57,7 +57,7 @@ class AuthController extends Controller
         $this->log($email, $user->id, true, null, $request);
         $user->forceFill(['last_login_at' => now(), 'last_login_ip' => $request->ip()])->save();
 
-        $minutes = config('backoffice.session_minutes');
+        $minutes = (int) \App\Services\Settings::get('backoffice_session_minutes');
         $token = $user->createToken('backoffice', ['*'], now()->addMinutes($minutes));
 
         return response()->json([

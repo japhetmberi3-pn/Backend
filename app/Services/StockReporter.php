@@ -107,7 +107,7 @@ class StockReporter
             }
 
             $watch = Product::where('shop_id', $shopId)
-                ->where('stock', '<=', StockReport::LOW_STOCK)
+                ->where('stock', '<=', StockReport::lowStock())
                 ->orderBy('stock')
                 ->orderBy('name')
                 ->limit(100)

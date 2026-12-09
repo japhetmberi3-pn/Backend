@@ -12,7 +12,7 @@ class StockMovement extends Model
 {
     public const UPDATED_AT = null;
 
-    protected $fillable = ['product_id', 'shop_id', 'user_id', 'old_stock', 'new_stock', 'change', 'reason', 'reported_at'];
+    protected $fillable = ['product_id', 'shop_id', 'user_id', 'actor_name', 'old_stock', 'new_stock', 'change', 'reason', 'note', 'batch_id', 'reported_at'];
 
     protected $casts = [
         'reported_at' => 'datetime',

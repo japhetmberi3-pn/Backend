@@ -96,7 +96,7 @@ public function index(Request $request)
         ]);
 
         $like = fn (string $s) => '%' . addcslashes($s, '%_\\') . '%';
-        $low = \App\Models\StockReport::LOW_STOCK;
+        $low = \App\Models\StockReport::lowStock();
 
         $query = Product::with([Product::PUBLIC_USER, 'shop'])->publiclyVisible();
 

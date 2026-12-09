@@ -42,7 +42,7 @@ class ProductController extends Controller
                 '(shop_id, LOWER(TRIM(name))) IN (SELECT shop_id, LOWER(TRIM(name)) FROM products GROUP BY shop_id, LOWER(TRIM(name)) HAVING COUNT(*) > 1)'
             ))
             ->when(($v['stock'] ?? null) === 'out', fn ($q) => $q->where('stock', '<=', 0))
-            ->when(($v['stock'] ?? null) === 'low', fn ($q) => $q->whereBetween('stock', [1, \App\Models\StockReport::LOW_STOCK]))
+            ->when(($v['stock'] ?? null) === 'low', fn ($q) => $q->whereBetween('stock', [1, \App\Models\StockReport::lowStock()]))
             ->when(isset($v['prescription']), fn ($q) => $q->where('prescription_required', (bool) $v['prescription']))
             ->orderBy('name')->orderBy('id')
             ->paginate($v['per_page'] ?? 25);

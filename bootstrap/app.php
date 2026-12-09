@@ -34,6 +34,7 @@ return Application::configure(basePath: dirname(__DIR__))
             'admin' => AdminMiddleware::class,
             'last.seen' => UpdateLastSeen::class,
             'backoffice' => \App\Http\Middleware\EnsureBackoffice::class,
+            'officine' => \App\Http\Middleware\EnsureOfficine::class,
         ]);
 
         // ShopX ou PharmaConnect : choisit la base (laravel / pharmaconnect) avant tout le reste.

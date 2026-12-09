@@ -60,6 +60,20 @@ Route::middleware('throttle:auth')->group(function () {
 
 Route::get('/products/search', [ProductController::class, 'search']);
 Route::get('/products/browse', [ProductController::class, 'browse'])->middleware('throttle:120,1');
+
+// Pharmacies : pages publiques (référencement, visiteurs non connectés).
+Route::get('/shops', [ShopController::class, 'all'])->middleware('throttle:120,1');
+Route::get('/shops/{shop}', [ShopController::class, 'show'])->middleware('throttle:120,1');
+
+// Itinéraire jusqu'à une pharmacie (OpenStreetMap), accessible aux visiteurs.
+Route::get('/route', \App\Http\Controllers\RouteController::class)->middleware('throttle:30,1');
+
+// Contenus publiés (pages, FAQ, bandeau) et coordonnées du support.
+Route::get('/site', [\App\Http\Controllers\PublicContentController::class, 'site'])->middleware('throttle:120,1');
+Route::get('/pages/{slug}', [\App\Http\Controllers\PublicContentController::class, 'page'])->middleware('throttle:120,1');
+
+// Liste des pages publiques pour le sitemap.xml du site.
+Route::get('/seo/sitemap', \App\Http\Controllers\SeoController::class)->middleware('throttle:30,1');
 Route::get('/products/{product}', [ProductController::class, 'show']);
 
 
@@ -435,17 +449,24 @@ Route::middleware(['auth:sanctum', 'last.seen'])->group(function () {
     |--------------------------------------------------------------------------
     */
 
-    // Voir toutes les boutiques
-    Route::get(
-        '/shops',
-        [ShopController::class, 'all']
-    );
-
     // Voir ma boutique
     Route::get(
         '/shop',
         [ShopController::class, 'index']
     );
+
+    // Abonnement de ma pharmacie (attribué à la certification, géré par MUZAYA) : consultation.
+    Route::get('/shop/subscription', [\App\Http\Controllers\ShopSubscriptionController::class, 'show']);
+
+    // Assistance : mes demandes au support PharmaConnect.
+    Route::get('/support/tickets', [\App\Http\Controllers\SupportTicketController::class, 'index']);
+    Route::post('/support/tickets', [\App\Http\Controllers\SupportTicketController::class, 'store'])->middleware('throttle:10,1');
+    Route::get('/support/tickets/{ticket}', [\App\Http\Controllers\SupportTicketController::class, 'show'])->whereNumber('ticket');
+    Route::post('/support/tickets/{ticket}/reply', [\App\Http\Controllers\SupportTicketController::class, 'reply'])->whereNumber('ticket')->middleware('throttle:30,1');
+
+    // Placer ma pharmacie sur la carte
+    Route::patch('/shop/location', [ShopController::class, 'updateLocation'])->middleware('throttle:30,1');
+    Route::get('/geocode', \App\Http\Controllers\GeocodeController::class)->middleware('throttle:20,1');
 
     // Créer ma boutique
     Route::post(
@@ -453,11 +474,6 @@ Route::middleware(['auth:sanctum', 'last.seen'])->group(function () {
         [ShopController::class, 'store']
     );
 
-    // Voir une boutique précise
-    Route::get(
-        '/shops/{shop}',
-        [ShopController::class, 'show']
-    );
 });
 
 

@@ -51,6 +51,14 @@ class Product extends Model
     /** URL publique de la photo, ajoutée au JSON. */
     protected $appends = ['image_url'];
 
+    /**
+     * Détails du prochain mouvement de stock, posés par le back-office d'officine juste avant
+     * de changer le stock (type d'opération, commentaire, lot). Remis à zéro après usage.
+     *
+     * @var array{reason?: string, note?: ?string, batch_id?: ?int}|null
+     */
+    public static ?array $movementContext = null;
+
     protected static function booted(): void
     {
         // Journal des mouvements de stock (commande, ajustement de la pharmacie…) :
@@ -65,15 +73,22 @@ class Product extends Model
 
             $request = app()->runningInConsole() && !app()->runningUnitTests() ? null : request();
 
+            $context = self::$movementContext;
+            self::$movementContext = null;
+            $actor = $request?->user();
+
             StockMovement::create([
                 'product_id' => $product->id,
                 'shop_id' => $product->shop_id,
-                // Un membre du back-office n'est pas un utilisateur PharmaConnect.
-                'user_id' => $request?->user() instanceof User ? $request->user()->id : null,
+                // Un membre du back-office n'est pas un utilisateur PharmaConnect : on garde son nom.
+                'user_id' => $actor instanceof User ? $actor->id : null,
+                'actor_name' => $actor instanceof \App\Models\Backoffice\StaffUser ? $actor->name . ' (back-office)' : ($actor instanceof User ? $actor->name : null),
+                'note' => $context['note'] ?? null,
+                'batch_id' => $context['batch_id'] ?? null,
                 'old_stock' => $old,
                 'new_stock' => $new,
                 'change' => $new - $old,
-                'reason' => match (true) {
+                'reason' => $context['reason'] ?? match (true) {
                     $request?->is('api/orders') ?? false => 'commande',
                     $request?->is('api/orders/*') ?? false => 'commande modifiée',
                     $request === null => 'système',
@@ -81,6 +96,18 @@ class Product extends Model
                 },
             ]);
         });
+
+        // Certification PharmaConnect : recalculée quand le catalogue change (ajout, archivage, suppression).
+        static::created(fn (Product $p) => \App\Services\PharmacyCertification::refresh($p->shop_id));
+        static::updated(function (Product $p) {
+            if ($p->wasChanged(['archived_at', 'shop_id'])) {
+                \App\Services\PharmacyCertification::refresh($p->shop_id);
+                if ($p->wasChanged('shop_id')) {
+                    \App\Services\PharmacyCertification::refresh($p->getOriginal('shop_id'));
+                }
+            }
+        });
+        static::deleted(fn (Product $p) => \App\Services\PharmacyCertification::refresh($p->shop_id));
 
         // Produit supprimé : sa photo aussi.
         static::deleted(function (Product $product) {

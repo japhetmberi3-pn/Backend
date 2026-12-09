@@ -21,6 +21,12 @@ class AuthController extends Controller
             'role' => ['sometimes', 'in:client,vendeur'],
         ]);
 
+        // Inscriptions ouvertes ou fermées (Paramètres du back-office).
+        $role = $validated['role'] ?? 'client';
+        abort_if(\App\Services\Settings::bool('maintenance_mode'), 503, 'La plateforme est en maintenance : les inscriptions reprendront très bientôt.');
+        abort_if($role === 'client' && !\App\Services\Settings::bool('client_registration_open'), 403, 'Les inscriptions de clients sont momentanément fermées.');
+        abort_if($role === 'vendeur' && !\App\Services\Settings::bool('pharmacy_registration_open'), 403, 'Les inscriptions de pharmacies sont momentanément fermées.');
+
         $user = User::create([
             'name' => $validated['name'],
             'email' => $validated['email'],

@@ -24,6 +24,10 @@ class OrderMailer
      */
     public function send(Order $order, User $user, string $audience): bool
     {
+        // E-mails de commande désactivés dans les Paramètres : rien n'est envoyé ni mis en attente.
+        if (!\App\Services\Settings::bool('order_emails_enabled')) {
+            return false;
+        }
         $log = $this->logFor($order, $user, $audience);
 
         try {

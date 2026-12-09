@@ -10,5 +10,5 @@ class Permission extends Model
 
     public $timestamps = false;
 
-    protected $fillable = ['slug', 'label', 'group'];
+    protected $fillable = ['slug', 'scope', 'label', 'group'];
 }

@@ -20,8 +20,13 @@ class OrderController extends Controller
 {
     public const STATUSES = ['pending', 'confirmed', 'preparing', 'shipped', 'delivered', 'cancelled'];
 
-    /** Délai après lequel une réservation non confirmée est signalée « expirée ». */
+    /** Délai par défaut après lequel une réservation non confirmée expire (réglable dans Paramètres). */
     public const RESERVATION_HOURS = 48;
+
+    public static function reservationHours(): int
+    {
+        return (int) \App\Services\Settings::get('reservation_hours', self::RESERVATION_HOURS);
+    }
 
     public function index(Request $request, bool $reservations = false): JsonResponse
     {
@@ -49,7 +54,7 @@ class OrderController extends Controller
             ->when($v['shop_id'] ?? null, fn ($w, $id) => $w->whereHas('items.product', fn ($p) => $p->where('shop_id', $id)))
             ->when($v['from'] ?? null, fn ($w, $d) => $w->whereDate('created_at', '>=', $d))
             ->when($v['to'] ?? null, fn ($w, $d) => $w->whereDate('created_at', '<=', $d))
-            ->when($request->boolean('expired'), fn ($w) => $w->where('status', 'pending')->where('created_at', '<', now()->subHours(self::RESERVATION_HOURS)))
+            ->when($request->boolean('expired'), fn ($w) => $w->where('status', 'pending')->where('created_at', '<', now()->subHours(self::reservationHours())))
             ->latest()
             ->paginate($v['per_page'] ?? 20);
 
@@ -133,7 +138,7 @@ class OrderController extends Controller
             'status' => $o->status,
             'payment_method' => $o->payment_method,
             'payment_status' => $o->payment_status,
-            'expired' => $o->order_type === 'purchase' && $o->status === 'pending' && $o->created_at?->lt(now()->subHours(self::RESERVATION_HOURS)),
+            'expired' => $o->order_type === 'purchase' && $o->status === 'pending' && $o->created_at?->lt(now()->subHours(self::reservationHours())),
             'created_at' => $o->created_at,
             'updated_at' => $o->updated_at,
         ];
