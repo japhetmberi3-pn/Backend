@@ -104,6 +104,34 @@ Route::middleware(['auth:sanctum', 'backoffice'])->group(function () {
         Route::get('/reports/{type}', [\App\Http\Controllers\Backoffice\ReportController::class, 'show'])->middleware('throttle:30,1');
     });
 
+    // Comptabilité consolidée des officines (consultation, export CSV).
+    Route::middleware('backoffice:accounting.view')->group(function () {
+        Route::get('/accounting', [\App\Http\Controllers\Backoffice\AccountingOverviewController::class, 'index'])->middleware('throttle:30,1');
+        Route::get('/accounting/receivables', [\App\Http\Controllers\Backoffice\AccountingOverviewController::class, 'receivables']);
+    });
+
+    // Comptabilité propre de MUZAYA (recettes = abonnements, dépenses de la plateforme).
+    Route::prefix('accounting/muzaya')->controller(\App\Http\Controllers\Backoffice\PlatformAccountingController::class)->group(function () {
+        Route::middleware('backoffice:accounting.view')->group(function () {
+            Route::get('/summary', 'summary');
+            Route::get('/journal', 'journal');
+            Route::get('/result.pdf', 'resultPdf');
+            Route::get('/expenses', 'expenses');
+            Route::get('/settings', 'settings');
+        });
+        Route::middleware('backoffice:accounting.manage')->group(function () {
+            Route::post('/expenses', 'storeExpense');
+            Route::post('/expenses/{expense}/cancel', 'cancelExpense')->whereNumber('expense');
+        });
+        Route::middleware('backoffice:accounting.settings')->group(function () {
+            Route::patch('/settings', 'updateSettings');
+            Route::post('/categories', 'storeCategory');
+            Route::patch('/categories/{category}', 'updateCategory')->whereNumber('category');
+            Route::post('/accounts', 'storeAccount');
+            Route::patch('/accounts/{account}', 'updateAccount')->whereNumber('account');
+        });
+    });
+
     // Paramètres de la plateforme.
     Route::middleware('backoffice:settings.manage')->group(function () {
         Route::get('/settings', [\App\Http\Controllers\Backoffice\SettingsController::class, 'show']);
@@ -179,6 +207,46 @@ Route::middleware(['auth:sanctum', 'backoffice'])->group(function () {
 
         Route::patch('/settings', [Officine\SettingsController::class, 'update'])->middleware('officine:officine.settings');
         Route::get('/subscription', [Officine\WorkspaceController::class, 'subscription'])->middleware('officine:officine.finance.view');
+
+        // Comptabilité de l'officine (§3.7, §12, §16).
+        Route::prefix('accounting')->controller(Officine\AccountingController::class)->group(function () {
+            Route::middleware('officine:officine.accounting.view')->group(function () {
+                Route::get('/summary', 'summary');
+                Route::get('/journal', 'journal');
+                Route::get('/result.pdf', 'resultPdf');
+                Route::get('/expenses', 'expenses');
+                Route::get('/settings', 'settings');
+            });
+            Route::middleware('officine:officine.accounting.manage')->group(function () {
+                Route::post('/expenses', 'storeExpense');
+                Route::post('/expenses/{expense}/cancel', 'cancelExpense')->whereNumber('expense');
+            });
+            Route::middleware('officine:officine.accounting.settings')->group(function () {
+                Route::patch('/settings', 'updateSettings');
+                Route::post('/categories', 'storeCategory');
+                Route::patch('/categories/{category}', 'updateCategory')->whereNumber('category');
+                Route::post('/accounts', 'storeAccount');
+                Route::patch('/accounts/{account}', 'updateAccount')->whereNumber('account');
+            });
+        });
+
+        // Caisse et vente au comptoir (§10).
+        Route::prefix('cash')->group(function () {
+            Route::get('/', [Officine\CashController::class, 'state'])->middleware('officine:officine.sales.sell|officine.cash.manage|officine.finance.view');
+            Route::get('/products', [Officine\CashController::class, 'products'])->middleware('officine:officine.sales.sell');
+            Route::post('/sales', [Officine\CashController::class, 'sell'])->middleware(['officine:officine.sales.sell', 'throttle:120,1']);
+            Route::post('/open', [Officine\CashController::class, 'open'])->middleware('officine:officine.cash.manage');
+            Route::post('/close', [Officine\CashController::class, 'close'])->middleware('officine:officine.cash.manage');
+            Route::post('/movements', [Officine\CashController::class, 'movement'])->middleware('officine:officine.cash.manage');
+            Route::post('/sales/{sale}/cancel', [Officine\CashController::class, 'cancel'])->whereNumber('sale')->middleware('officine:officine.sales.cancel');
+            Route::middleware('officine:officine.sales.sell|officine.finance.view')->group(function () {
+                Route::get('/sales', [Officine\CashController::class, 'sales']);
+                Route::get('/sales/{sale}', [Officine\CashController::class, 'showSale'])->whereNumber('sale');
+                Route::get('/sales/{sale}/receipt', [Officine\CashController::class, 'receipt'])->whereNumber('sale');
+                Route::get('/sessions', [Officine\CashController::class, 'sessions']);
+                Route::get('/report', [Officine\CashController::class, 'report']);
+            });
+        });
 
         Route::middleware('officine:officine.support')->group(function () {
             Route::get('/support', [Officine\SupportController::class, 'index']);

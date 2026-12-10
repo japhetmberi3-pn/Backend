@@ -97,7 +97,7 @@ class StockController extends OfficineController
                 ]);
             } elseif ($new < $old) {
                 // Sortie : les lots qui périment en premier sortent en premier (FEFO).
-                $this->consume($shopId, $product->id, $old - $new);
+                \App\Services\BatchStock::consume($shopId, $product->id, $old - $new);
             }
 
             Product::$movementContext = ['reason' => $type, 'note' => $data['note'] ?? ($type === 'inventaire' ? 'Comptage physique' : null), 'batch_id' => $batch?->id];
@@ -160,19 +160,6 @@ class StockController extends OfficineController
         StaffAuditLog::record('officine.batch.withdrawn', $model->product, null, ['lot' => $model->lot_number], $data['note']);
 
         return response()->json(['message' => "Lot {$model->lot_number} retiré du stock."]);
-    }
-
-    /** Décompte FEFO des lots (premier périmé, premier sorti). */
-    private function consume(int $shopId, int $productId, int $units): void
-    {
-        foreach (ProductBatch::where('shop_id', $shopId)->where('product_id', $productId)->inStock()->orderBy('expiry_date')->lockForUpdate()->get() as $b) {
-            if ($units <= 0) {
-                break;
-            }
-            $take = min($units, $b->remaining);
-            $b->decrement('remaining', $take);
-            $units -= $take;
-        }
     }
 
     private function invalid(string $field, string $message): JsonResponse

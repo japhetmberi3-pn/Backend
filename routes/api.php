@@ -464,6 +464,38 @@ Route::middleware(['auth:sanctum', 'last.seen'])->group(function () {
     Route::get('/support/tickets/{ticket}', [\App\Http\Controllers\SupportTicketController::class, 'show'])->whereNumber('ticket');
     Route::post('/support/tickets/{ticket}/reply', [\App\Http\Controllers\SupportTicketController::class, 'reply'])->whereNumber('ticket')->middleware('throttle:30,1');
 
+    // Caisse et vente au comptoir de ma pharmacie (§10).
+    Route::prefix('shop/cash')->controller(\App\Http\Controllers\ShopCashController::class)->group(function () {
+        Route::get('/', 'state');
+        Route::get('/products', 'products');
+        Route::post('/open', 'open');
+        Route::post('/close', 'close');
+        Route::post('/movements', 'movement');
+        Route::post('/sales', 'sell')->middleware('throttle:120,1');
+        Route::get('/sales', 'sales');
+        Route::get('/sales/{sale}', 'showSale')->whereNumber('sale');
+        Route::post('/sales/{sale}/cancel', 'cancel')->whereNumber('sale');
+        Route::get('/sales/{sale}/receipt', 'receipt')->whereNumber('sale');
+        Route::get('/sessions', 'sessions');
+        Route::get('/report', 'report');
+    });
+
+    // Comptabilité de ma pharmacie (recettes de la caisse et des commandes, dépenses, exports, paramètres).
+    Route::prefix('shop/accounting')->controller(\App\Http\Controllers\ShopAccountingController::class)->group(function () {
+        Route::get('/summary', 'summary');
+        Route::get('/journal', 'journal')->middleware('throttle:30,1');
+        Route::get('/result.pdf', 'resultPdf')->middleware('throttle:30,1');
+        Route::get('/expenses', 'expenses');
+        Route::post('/expenses', 'storeExpense')->middleware('throttle:60,1');
+        Route::post('/expenses/{expense}/cancel', 'cancelExpense')->whereNumber('expense');
+        Route::get('/settings', 'settings');
+        Route::patch('/settings', 'updateSettings');
+        Route::post('/categories', 'storeCategory');
+        Route::patch('/categories/{category}', 'updateCategory')->whereNumber('category');
+        Route::post('/accounts', 'storeAccount');
+        Route::patch('/accounts/{account}', 'updateAccount')->whereNumber('account');
+    });
+
     // Placer ma pharmacie sur la carte
     Route::patch('/shop/location', [ShopController::class, 'updateLocation'])->middleware('throttle:30,1');
     Route::get('/geocode', \App\Http\Controllers\GeocodeController::class)->middleware('throttle:20,1');

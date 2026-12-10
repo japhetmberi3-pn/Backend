@@ -48,6 +48,9 @@ class WorkspaceController extends OfficineController
         $daily = $finance ? $sales()->where('orders.updated_at', '>=', $since)
             ->selectRaw('DATE(orders.updated_at) as day')->selectRaw("SUM({$lineTotal}) as total")
             ->groupBy('day')->pluck('total', 'day') : collect();
+        // Ventes au comptoir (caisse) : comptées dans les recettes journalières.
+        $counter = fn () => \App\Models\CounterSale::where('shop_id', $shopId)->where('status', 'completed');
+        $counterDaily = $finance ? $counter()->where('created_at', '>=', $since)->selectRaw('DATE(created_at) as day, SUM(total) as total')->groupBy('day')->pluck('total', 'day') : collect();
 
         return response()->json([
             'kpis' => [
@@ -61,17 +64,20 @@ class WorkspaceController extends OfficineController
                 'orders_pending' => (clone $orders)->where('status', 'pending')->count(),
                 'sales' => (clone $orders)->where('status', 'delivered')->count(),
                 'revenue' => $finance ? (float) $sales()->sum(DB::raw($lineTotal)) : null,
-                'revenue_today' => $finance ? (float) $sales()->whereDate('orders.updated_at', now()->toDateString())->sum(DB::raw($lineTotal)) : null,
+                'revenue_today' => $finance ? (float) $sales()->whereDate('orders.updated_at', now()->toDateString())->sum(DB::raw($lineTotal)) + (int) $counter()->whereDate('created_at', today())->sum('total') : null,
+                'counter_sales_today' => $finance ? $counter()->whereDate('created_at', today())->count() : null,
+                'counter_total_today' => $finance ? (int) $counter()->whereDate('created_at', today())->sum('total') : null,
+                'cash_open' => \App\Models\CashSession::where('shop_id', $shopId)->whereNull('closed_at')->exists(),
             ],
             'certification' => [
                 'certified_at' => \App\Models\Shop::whereKey($shopId)->value('certified_at'),
                 'products_on_sale' => \App\Services\PharmacyCertification::productCount($shopId),
                 'threshold' => \App\Services\PharmacyCertification::threshold(),
             ],
-            'daily_receipts' => $finance ? collect(range(13, 0))->map(function ($i) use ($daily) {
+            'daily_receipts' => $finance ? collect(range(13, 0))->map(function ($i) use ($daily, $counterDaily) {
                 $day = now()->subDays($i)->toDateString();
 
-                return ['day' => $day, 'label' => now()->subDays($i)->locale('fr')->isoFormat('D MMM'), 'total' => (float) ($daily[$day] ?? 0)];
+                return ['day' => $day, 'label' => now()->subDays($i)->locale('fr')->isoFormat('D MMM'), 'total' => (float) ($daily[$day] ?? 0) + (float) ($counterDaily[$day] ?? 0)];
             })->values() : null,
             'movements' => $stock ? StockMovement::with('product:id,name')->where('shop_id', $shopId)->latest('id')->limit(8)->get()
                 ->map(fn ($m) => ['id' => $m->id, 'product' => $m->product?->name, 'change' => $m->change, 'new_stock' => $m->new_stock, 'reason' => $m->reason, 'actor' => $m->actor_name, 'at' => $m->created_at]) : null,

@@ -34,7 +34,9 @@ class EnsureOfficine
 
         $shopId = (int) $request->route('shop');
         // Pharmacie inexistante ou accès refusé : même réponse, pour ne rien révéler.
-        if ($shopId <= 0 || !$user->canInPharmacy($shopId, $permission) || !Shop::whereKey($shopId)->exists()) {
+        // « a|b » : l'une des permissions suffit.
+        $allowed = collect(explode('|', $permission))->contains(fn ($p) => $user->canInPharmacy($shopId, $p));
+        if ($shopId <= 0 || !$allowed || !Shop::whereKey($shopId)->exists()) {
             return response()->json(['message' => 'Vous n’avez pas accès à cette pharmacie ou à ce module.'], 403);
         }
 

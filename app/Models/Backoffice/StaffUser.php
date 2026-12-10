@@ -81,6 +81,10 @@ class StaffUser extends Authenticatable
         if ($this->isPlatform() && $this->hasPermission('pharmacies.view')) {
             $own = $own->merge($all()->filter(fn ($p) => $p === 'officine.dashboard' || str_ends_with($p, '.view')));
         }
+        // Comptabilité consolidée MUZAYA : consultation des comptes et de la caisse de chaque officine.
+        if ($this->isPlatform() && $this->hasPermission('accounting.view')) {
+            $own = $own->merge(['officine.dashboard', 'officine.accounting.view', 'officine.finance.view']);
+        }
 
         return $own->unique()->values()->all();
     }
