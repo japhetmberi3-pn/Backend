@@ -74,6 +74,7 @@ Route::get('/pages/{slug}', [\App\Http\Controllers\PublicContentController::clas
 
 // Liste des pages publiques pour le sitemap.xml du site.
 Route::get('/seo/sitemap', \App\Http\Controllers\SeoController::class)->middleware('throttle:30,1');
+Route::get('/products/{product}/offers', [ProductController::class, 'offers'])->middleware('throttle:120,1');
 Route::get('/products/{product}', [ProductController::class, 'show']);
 
 

@@ -18,6 +18,9 @@ class PublicContentController extends Controller
             'pages' => (clone $published)->where('type', 'page')->get(['slug', 'title']),
             'faq' => (clone $published)->where('type', 'faq')->get(['slug', 'title', 'body']),
             'banner' => (clone $published)->where('type', 'banner')->first(['title', 'body']),
+            // Carrousel de l'accueil : seulement les images publiées qui ont une photo.
+            'slides' => (clone $published)->where('type', 'slide')->whereNotNull('image')->get(['title', 'body', 'image', 'link'])
+                ->map(fn (Content $c) => ['title' => $c->title, 'body' => $c->body, 'image_url' => $c->image_url, 'link' => $c->link])->values(),
             'settings' => Settings::all(publicOnly: true),
         ]);
     }

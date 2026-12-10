@@ -130,6 +130,49 @@ class BackofficeModulesTest extends PharmaTestCase
         $this->assertNotNull(Content::find($draft['id'])->published_at);
     }
 
+    public function test_images_de_l_accueil_photo_lien_et_publication(): void
+    {
+        AppContext::use(AppContext::PHARMA);
+        \Illuminate\Support\Facades\Storage::fake('public');
+        $h = $this->as('admin_general');
+
+        // Liens piégés refusés ; lien interne et https acceptés.
+        foreach (['//pirate.com', 'javascript:alert(1)', 'http://x.cg', '/\\pirate.com', 'data:text/html,x'] as $bad) {
+            $this->postJson('/api/backoffice/contents', ['type' => 'slide', 'title' => 'Promo', 'link' => $bad], $h)->assertUnprocessable()->assertJsonValidationErrors('link');
+        }
+        $slide = $this->postJson('/api/backoffice/contents', ['type' => 'slide', 'title' => 'Paludisme : faites-vous dépister', 'body' => 'Tests rapides en pharmacie', 'link' => '/produits?category=paludisme', 'published' => true], $h)->assertCreated()->json('content');
+        $this->postJson('/api/backoffice/contents', ['type' => 'slide', 'title' => 'Externe', 'link' => 'https://muzaya.cg/offre'], $h)->assertCreated();
+
+        // Publiée mais sans photo : pas encore dans le carrousel.
+        $this->assertSame([], $this->getJson('/api/site', $this->pharmaHeaders())->json('slides'));
+
+        // Faux fichier et image trop petite refusés ; une photo de page ou de FAQ n'existe pas.
+        $fake = \Illuminate\Http\UploadedFile::fake()->create('x.jpg', 10, 'application/x-php');
+        $this->post("/api/backoffice/contents/{$slide['id']}/image", ['image' => $fake], $h + ['Accept' => 'application/json'])->assertUnprocessable();
+        $small = \Illuminate\Http\UploadedFile::fake()->image('p.jpg', 200, 100);
+        $this->post("/api/backoffice/contents/{$slide['id']}/image", ['image' => $small], $h + ['Accept' => 'application/json'])->assertUnprocessable();
+        $faq = $this->postJson('/api/backoffice/contents', ['type' => 'faq', 'title' => 'Q ?'], $h)->json('content');
+        $this->post("/api/backoffice/contents/{$faq['id']}/image", ['image' => \Illuminate\Http\UploadedFile::fake()->image('a.jpg', 1200, 900)], $h + ['Accept' => 'application/json'])->assertUnprocessable();
+
+        $first = $this->post("/api/backoffice/contents/{$slide['id']}/image", ['image' => \Illuminate\Http\UploadedFile::fake()->image('a.jpg', 1200, 900)], $h + ['Accept' => 'application/json'])->assertOk()->json('content.image');
+        \Illuminate\Support\Facades\Storage::disk('public')->assertExists($first);
+        $second = $this->post("/api/backoffice/contents/{$slide['id']}/image", ['image' => \Illuminate\Http\UploadedFile::fake()->image('b.png', 1200, 900)], $h + ['Accept' => 'application/json'])->assertOk()->json('content.image');
+        \Illuminate\Support\Facades\Storage::disk('public')->assertMissing($first); // l'ancienne photo est supprimée
+
+        $slides = $this->getJson('/api/site', $this->pharmaHeaders())->json('slides');
+        $this->assertCount(1, $slides);
+        $this->assertSame('/produits?category=paludisme', $slides[0]['link']);
+        $this->assertStringEndsWith($second, $slides[0]['image_url']);
+        $this->assertArrayNotHasKey('image', $slides[0]);
+
+        // Le support n'a pas le droit de gérer les contenus.
+        $this->post("/api/backoffice/contents/{$slide['id']}/image", ['image' => \Illuminate\Http\UploadedFile::fake()->image('c.jpg', 1200, 900)], $this->as('support') + ['Accept' => 'application/json'])->assertForbidden();
+
+        $this->app['auth']->forgetGuards(); // le garde de test garde le dernier compte connecté
+        $this->deleteJson("/api/backoffice/contents/{$slide['id']}", [], $h)->assertOk();
+        \Illuminate\Support\Facades\Storage::disk('public')->assertMissing($second);
+    }
+
     /* ---------- Rapports ---------- */
 
     public function test_rapports_json_csv_pdf_et_droits(): void

@@ -145,8 +145,10 @@ public function index(Request $request)
 
         $page = $query->paginate($v['per_page'] ?? 24)->withQueryString();
 
+        $comparison = self::comparison(collect($page->items()));
+
         return response()->json([
-            'data' => $page->items(),
+            'data' => collect($page->items())->map(fn ($p) => $p->setAttribute('comparison', $comparison[self::sameKey($p)] ?? null)),
             'current_page' => $page->currentPage(),
             'last_page' => $page->lastPage(),
             'total' => $page->total(),
@@ -158,6 +160,98 @@ public function index(Request $request)
                     ->map(fn ($s) => ['id' => $s->id, 'name' => $s->name, 'count' => $s->products_count]),
                 'min_price' => (float) Product::min('price'),
                 'max_price' => (float) Product::max('price'),
+            ],
+        ]);
+    }
+
+    /** Clé « même médicament » : nom sans casse ni espaces superflus + dosage. */
+    private static function sameKey(Product $p): string
+    {
+        return mb_strtolower(preg_replace('/\s+/u', ' ', trim($p->name))) . '|' . mb_strtolower(trim((string) $p->dosage));
+    }
+
+    /** Produits publics qui sont le même médicament que $product (même code-barres, ou même nom et même dosage). */
+    private static function sameMedicine(Product $product)
+    {
+        $name = mb_strtolower(preg_replace('/\s+/u', ' ', trim($product->name)));
+
+        return Product::publiclyVisible()->whereNotNull('shop_id')
+            ->where(function ($q) use ($product, $name) {
+                $q->where(fn ($w) => $w->whereRaw('LOWER(TRIM(name)) = ?', [$name])
+                    ->where(fn ($d) => blank($product->dosage) ? $d->whereNull('dosage')->orWhere('dosage', '') : $d->where('dosage', $product->dosage)));
+                if (filled($product->barcode)) {
+                    $q->orWhere('barcode', $product->barcode);
+                }
+            });
+    }
+
+    /** Pour une page de résultats : nombre de pharmacies et prix le plus bas de chaque médicament (en stock d'abord). */
+    private static function comparison($products): array
+    {
+        if ($products->isEmpty()) {
+            return [];
+        }
+        $names = $products->map(fn ($p) => mb_strtolower(preg_replace('/\s+/u', ' ', trim($p->name))))->unique()->values()->all();
+        $rows = Product::publiclyVisible()->whereNotNull('shop_id')
+            ->whereIn(\Illuminate\Support\Facades\DB::raw('LOWER(TRIM(name))'), $names)
+            ->get(['id', 'name', 'dosage', 'price', 'stock', 'shop_id']);
+        $out = [];
+        foreach ($rows->groupBy(fn ($p) => self::sameKey($p)) as $key => $group) {
+            $inStock = $group->where('stock', '>', 0);
+            $out[$key] = [
+                'pharmacies' => $group->pluck('shop_id')->unique()->count(),
+                'in_stock' => $inStock->pluck('shop_id')->unique()->count(),
+                'min_price' => (float) ($inStock->min('price') ?? $group->min('price')),
+            ];
+        }
+
+        return $out;
+    }
+
+    /**
+     * Comparer : le même médicament dans toutes les pharmacies (prix, stock, distance, pharmacie certifiée).
+     * Tri : en stock d'abord, puis du moins cher au plus cher (ou du plus proche, avec ?sort=distance).
+     */
+    public function offers(Request $request, Product $product)
+    {
+        abort_unless(Product::whereKey($product->id)->publiclyVisible()->exists(), 404);
+        $v = $request->validate([
+            'lat' => ['nullable', 'numeric', 'between:-90,90', 'required_with:lng'],
+            'lng' => ['nullable', 'numeric', 'between:-180,180', 'required_with:lat'],
+            'sort' => ['nullable', 'in:price,distance'],
+        ]);
+        $here = isset($v['lat']) ? [(float) $v['lat'], (float) $v['lng']] : null;
+
+        $offers = self::sameMedicine($product)->with('shop:id,name,description,latitude,longitude,certified_at')->get()
+            ->map(fn ($p) => [
+                'id' => $p->id, 'name' => $p->name, 'dosage' => $p->dosage, 'form' => $p->form, 'price' => (float) $p->price, 'stock' => (int) $p->stock,
+                'image_url' => $p->image_url, 'updated_at' => $p->updated_at, 'shop_id' => $p->shop_id,
+                'shop' => $p->shop ? [
+                    'id' => $p->shop->id, 'name' => $p->shop->name, 'description' => $p->shop->description,
+                    'latitude' => $p->shop->latitude, 'longitude' => $p->shop->longitude, 'certified' => $p->shop->certified_at !== null,
+                ] : null,
+                'distance_km' => $here && $p->shop ? $p->shop->distanceTo(...$here) : null,
+            ]);
+        $byDistance = ($v['sort'] ?? null) === 'distance' && $here;
+        $offers = $offers->sort(function ($a, $b) use ($byDistance) {
+            if (($a['stock'] > 0) !== ($b['stock'] > 0)) {
+                return $a['stock'] > 0 ? -1 : 1;
+            }
+            if ($byDistance) {
+                return ($a['distance_km'] ?? INF) <=> ($b['distance_km'] ?? INF);
+            }
+
+            return $a['price'] <=> $b['price'];
+        })->values();
+        $inStock = $offers->where('stock', '>', 0);
+
+        return response()->json([
+            'offers' => $offers,
+            'summary' => [
+                'pharmacies' => $offers->pluck('shop_id')->unique()->count(),
+                'in_stock' => $inStock->pluck('shop_id')->unique()->count(),
+                'min_price' => $inStock->min('price'),
+                'max_price' => $inStock->max('price'),
             ],
         ]);
     }

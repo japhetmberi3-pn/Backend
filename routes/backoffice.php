@@ -96,6 +96,7 @@ Route::middleware(['auth:sanctum', 'backoffice'])->group(function () {
         Route::post('/contents', [\App\Http\Controllers\Backoffice\ContentController::class, 'store']);
         Route::patch('/contents/{content}', [\App\Http\Controllers\Backoffice\ContentController::class, 'update'])->whereNumber('content');
         Route::delete('/contents/{content}', [\App\Http\Controllers\Backoffice\ContentController::class, 'destroy'])->whereNumber('content');
+        Route::post('/contents/{content}/image', [\App\Http\Controllers\Backoffice\ContentController::class, 'storeImage'])->whereNumber('content');
     });
 
     // Rapports (consultation, export CSV / PDF).

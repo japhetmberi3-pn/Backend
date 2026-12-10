@@ -178,4 +178,40 @@ class PharmaPublicPagesTest extends PharmaTestCase
         $this->getJson($q, $this->pharmaHeaders())->assertUnprocessable(); // la panne n'a pas été gardée en cache
         $this->getJson('/api/route?from_lat=-4.26', $this->pharmaHeaders())->assertUnprocessable()->assertJsonValidationErrors(['from_lng', 'to_lat', 'to_lng']);
     }
+
+    public function test_comparer_le_meme_medicament_dans_toutes_les_pharmacies(): void
+    {
+        AppContext::use(AppContext::PHARMA);
+        $a = $this->seller(); $b = $this->seller(); $c = $this->seller();
+        $a->shop->update(['latitude' => -4.2634, 'longitude' => 15.2429]);
+        $b->shop->update(['latitude' => -4.7761, 'longitude' => 11.8635]); // Pointe-Noire
+        $pa = $this->productOf($a, ['name' => 'Doliprane', 'dosage' => '500 mg', 'price' => 1500, 'stock' => 10]);
+        $this->productOf($b, ['name' => '  doliprane ', 'dosage' => '500 mg', 'price' => 1200, 'stock' => 4]);
+        $this->productOf($c, ['name' => 'Doliprane', 'dosage' => '500 mg', 'price' => 900, 'stock' => 0]);   // rupture : en dernier
+        $this->productOf($c, ['name' => 'Doliprane', 'dosage' => '1000 mg', 'price' => 2000, 'stock' => 5]); // autre dosage : exclu
+        $this->productOf($c, ['name' => 'Coartem', 'price' => 3000, 'barcode' => '3400930000', 'stock' => 5]);
+        $code = $this->productOf($a, ['name' => 'Coartem 20/120', 'price' => 3200, 'barcode' => '3400930000', 'stock' => 5]); // même code-barres
+        $hidden = $this->seller();
+        $this->productOf($hidden, ['name' => 'Doliprane', 'dosage' => '500 mg', 'price' => 100, 'stock' => 9]);
+        $hidden->shop->forceFill(['account_status' => 'suspended'])->save(); // pharmacie suspendue : invisible
+
+        $r = $this->getJson("/api/products/{$pa->id}/offers", $this->pharmaHeaders())->assertOk()
+            ->assertJsonPath('summary.pharmacies', 3)->assertJsonPath('summary.in_stock', 2)
+            ->assertJsonPath('summary.min_price', 1200)->assertJsonPath('summary.max_price', 1500);
+        $this->assertSame([1200.0, 1500.0, 900.0], array_map('floatval', array_column($r->json('offers'), 'price')));
+        $this->assertArrayNotHasKey('user', $r->json('offers.0'));
+
+        // Autour de moi (Brazzaville) : la plus proche d'abord, distance calculée.
+        $near = $this->getJson("/api/products/{$pa->id}/offers?lat=-4.27&lng=15.25&sort=distance", $this->pharmaHeaders())->assertOk();
+        $this->assertSame($a->shop->id, $near->json('offers.0.shop.id'));
+        $this->assertLessThan(2, $near->json('offers.0.distance_km'));
+        $this->getJson("/api/products/{$pa->id}/offers?lat=abc&lng=1", $this->pharmaHeaders())->assertUnprocessable();
+
+        $this->getJson("/api/products/{$code->id}/offers", $this->pharmaHeaders())->assertJsonPath('summary.pharmacies', 2);
+
+        // Les cartes de la recherche annoncent la comparaison.
+        $browse = $this->getJson('/api/products/browse?q=Doliprane', $this->pharmaHeaders())->assertOk();
+        $card = collect($browse->json('data'))->firstWhere('id', $pa->id);
+        $this->assertSame(['pharmacies' => 3, 'in_stock' => 2, 'min_price' => 1200], array_map(fn ($v) => is_float($v) ? (int) $v : $v, $card['comparison']));
+    }
 }
