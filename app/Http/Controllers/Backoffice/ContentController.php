@@ -92,7 +92,7 @@ class ContentController extends Controller
             'slug' => ['sometimes', 'nullable', 'string', 'max:120', 'regex:/^[a-z0-9-]+$/', Rule::unique('contents', 'slug')->ignore($content?->id)],
             'body' => ['sometimes', 'nullable', 'string', 'max:50000'],
             // Lien interne (« /produits?… ») ou adresse https ; jamais « // », « javascript: »…
-            'link' => ['sometimes', 'nullable', 'string', 'max:255', 'regex:~^(/(?![/\\\\])[^\\s]*|https://[^\\s/]+[^\\s]*)$~'],
+            'link' => ['sometimes', 'nullable', 'string', 'max:255', 'regex:' . Content::LINK_PATTERN],
             'position' => ['sometimes', 'integer', 'min:0', 'max:1000'],
             'published' => ['sometimes', 'boolean'],
         ];

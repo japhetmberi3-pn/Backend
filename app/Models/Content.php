@@ -9,6 +9,9 @@ class Content extends Model
 {
     public const TYPES = ['page' => 'Page', 'faq' => 'Question de FAQ', 'banner' => 'Bandeau d’annonce', 'slide' => 'Image de l’accueil'];
 
+    /** Lien d'une image de l'accueil : page du site (« /produits?… ») ou adresse https ; jamais « // », « javascript: »… */
+    public const LINK_PATTERN = '~^(/(?![/\\\\])[^\\s]*|https://[^\\s/\\\\]+[^\\s]*)$~i';
+
     protected $fillable = ['type', 'slug', 'title', 'body', 'image', 'link', 'position', 'published', 'published_at', 'updated_by'];
 
     protected $appends = ['image_url'];
