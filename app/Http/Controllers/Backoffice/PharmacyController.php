@@ -172,6 +172,81 @@ class PharmacyController extends Controller
         return response()->json(['message' => 'Informations mises à jour.', 'pharmacy' => $this->shopRow($shop->load('user'))]);
     }
 
+    /**
+     * Inscrire une pharmacie (seul moyen sur PharmaConnect) : crée le compte du pharmacien
+     * responsable sur le site et sa pharmacie, déjà vérifiée par MUZAYA.
+     * Le mot de passe provisoire est renvoyé UNE seule fois, pour être transmis au pharmacien.
+     */
+    public function store(Request $request): JsonResponse
+    {
+        $data = $request->validate([
+            'name' => ['required', 'string', 'min:2', 'max:255'],
+            'address' => ['required', 'string', 'max:200'],
+            'neighborhood' => ['nullable', 'string', 'max:100'],
+            'city' => ['required', 'string', 'max:100'],
+            'phone' => ['required', 'string', 'max:30', 'regex:/^[0-9 +().-]{6,30}$/'],
+            'hours' => ['nullable', 'string', 'max:120'],
+            'about' => ['nullable', 'string', 'max:2000'],
+            'owner_name' => ['required', 'string', 'min:2', 'max:255'],
+            'owner_email' => ['required', 'email', 'max:255', Rule::unique('users', 'email')],
+            'password' => ['nullable', Password::min(10)->letters()->numbers()],
+        ], [
+            'owner_email.unique' => 'Un compte existe déjà avec cette adresse e-mail sur le site.',
+            'phone.regex' => 'Numéro de téléphone invalide.',
+        ]);
+
+        $password = $data['password'] ?? self::temporaryPassword();
+        $address = implode(', ', array_filter([trim($data['address']), trim($data['neighborhood'] ?? ''), trim($data['city'])]));
+        $description = implode("\n", array_filter([
+            'Adresse : ' . $address,
+            'Téléphone : ' . trim($data['phone']),
+            !empty($data['hours']) ? 'Horaires : ' . trim($data['hours']) : null,
+            !empty($data['about']) ? trim($data['about']) : null,
+        ]));
+
+        $shop = DB::transaction(function () use ($data, $password, $description, $request) {
+            $owner = \App\Models\User::create([
+                'name' => $data['owner_name'],
+                'email' => Str::lower($data['owner_email']),
+                'password' => \Illuminate\Support\Facades\Hash::make($password),
+                'role' => 'vendeur',
+            ]);
+            $shop = Shop::create(['user_id' => $owner->id, 'name' => $data['name'], 'description' => $description]);
+            $shop->forceFill(['verification_status' => 'verified', 'verified_at' => now(), 'verified_by' => $request->user()->name])->save();
+
+            return $shop;
+        });
+
+        StaffAuditLog::record('pharmacy.created', $shop, null, ['pharmacie' => $shop->name, 'responsable' => $data['owner_name'] . ' <' . Str::lower($data['owner_email']) . '>']);
+
+        return response()->json([
+            'message' => 'Pharmacie inscrite. Transmettez ses identifiants au pharmacien.',
+            'pharmacy' => $this->shopRow($shop->load('user')),
+            'credentials' => ['email' => Str::lower($data['owner_email']), 'password' => $password],
+        ], 201);
+    }
+
+    /** Mot de passe provisoire lisible (sans 0/O ni 1/l/I), avec lettres et chiffres. */
+    public static function temporaryPassword(): string
+    {
+        $letters = 'abcdefghjkmnpqrstuvwxyzABCDEFGHJKMNPQRSTUVWXYZ';
+        $digits = '23456789';
+        $chars = $letters . $digits;
+        $out = $letters[random_int(0, strlen($letters) - 1)] . $digits[random_int(0, strlen($digits) - 1)];
+        for ($i = 0; $i < 10; $i++) {
+            $out .= $chars[random_int(0, strlen($chars) - 1)];
+        }
+
+        // Mélange avec random_int (str_shuffle n'est pas cryptographique).
+        $chars = str_split($out);
+        for ($i = count($chars) - 1; $i > 0; $i--) {
+            $j = random_int(0, $i);
+            [$chars[$i], $chars[$j]] = [$chars[$j], $chars[$i]];
+        }
+
+        return implode('', $chars);
+    }
+
     /** Position sur la carte (plan d'accès, itinéraire, « Autour de moi »). */
     public function location(Request $request, Shop $shop): JsonResponse
     {

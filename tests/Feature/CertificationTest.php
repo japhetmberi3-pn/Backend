@@ -30,7 +30,7 @@ class CertificationTest extends PharmaTestCase
         $this->assertSame('certification', $seller->notifications()->first()->data['type']);
         $this->assertTrue($seller->notifications()->first()->data['granted']);
         // Visible sur la fiche publique.
-        $this->assertNotNull($this->getJson("/api/shops/{$seller->shop->id}", $this->pharmaHeaders())->json('certified_at'));
+        $this->assertNotNull($this->getJson("/api/shops/{$seller->shop->id}", $this->memberHeaders())->json('certified_at'));
     }
 
     public function test_retiree_sous_le_seuil_puis_rendue(): void

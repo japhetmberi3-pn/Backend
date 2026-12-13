@@ -22,7 +22,7 @@ class SendStockReports extends Command
 
         $r = $reporter->run(max(1, (int) ($this->option('hours') ?: \App\Services\Settings::get('stock_report_delay_hours', 24))));
 
-        $this->info("Rapports créés : {$r['reports']} · e-mails envoyés : {$r['emailed']} · e-mails en échec : {$r['failed']}");
+        $this->info("Rapports envoyés en notification : {$r['reports']}");
 
         return self::SUCCESS;
     }

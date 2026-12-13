@@ -15,7 +15,7 @@ class ShopAccountingController extends AccountingController
     protected function ledger(Request $request): ?int
     {
         $id = $request->user()->shop()->value('id');
-        abort_unless($id, 404, 'Vous n’avez pas encore de pharmacie.');
+        abort_unless($id, 404, 'Vous n’avez pas encore de ' . \App\Support\AppContext::shopNoun() . '.');
 
         return (int) $id;
     }

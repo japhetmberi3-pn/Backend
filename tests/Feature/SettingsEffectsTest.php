@@ -45,8 +45,6 @@ class SettingsEffectsTest extends PharmaTestCase
 
     public function test_inscriptions_fermees_par_type(): void
     {
-        $this->set(['pharmacy_registration_open' => false]);
-        $this->postJson('/api/register', ['name' => 'Ph', 'email' => 'ph@a.cg', 'password' => 'motdepasse1', 'role' => 'vendeur'], $this->pharmaHeaders())->assertForbidden();
         $this->postJson('/api/register', ['name' => 'Cl', 'email' => 'cl@a.cg', 'password' => 'motdepasse1'], $this->pharmaHeaders())->assertCreated();
 
         $this->set(['client_registration_open' => false]);

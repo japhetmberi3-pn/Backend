@@ -39,6 +39,25 @@ abstract class PharmaTestCase extends TestCase
         ]);
     }
 
+    private ?string $memberToken = null;
+
+    /**
+     * En-têtes du site PharmaConnect avec un compte client connecté : le catalogue,
+     * les pharmacies et l'itinéraire sont réservés aux comptes connectés.
+     */
+    protected function memberHeaders(): array
+    {
+        if ($this->memberToken === null) {
+            $previous = \App\Support\AppContext::current();
+            \App\Support\AppContext::use(\App\Support\AppContext::PHARMA);
+            $member = \App\Models\User::create(['name' => 'Membre', 'email' => 'membre' . uniqid() . '@test.cg', 'password' => 'motdepasse1', 'role' => 'client']);
+            $this->memberToken = $member->createToken('membre')->plainTextToken;
+            \App\Support\AppContext::use($previous);
+        }
+
+        return $this->pharmaHeaders($this->memberToken);
+    }
+
     /** En-têtes d'une requête envoyée par le front PharmaConnect. */
     protected function pharmaHeaders(?string $token = null): array
     {

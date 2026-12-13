@@ -51,6 +51,12 @@ class AppContext
     }
 
     /** Données de PharmaConnect (le site PharmaConnect ou son back-office). */
+    /** « pharmacie » sur PharmaConnect, « boutique » sur ShopX (messages partagés par les deux sites). */
+    public static function shopNoun(): string
+    {
+        return self::isPharma() ? 'pharmacie' : 'boutique';
+    }
+
     public static function isPharma(): bool
     {
         return in_array(self::current(), [self::PHARMA, self::BACKOFFICE], true);

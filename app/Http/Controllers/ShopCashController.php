@@ -15,7 +15,7 @@ class ShopCashController extends Controller
     protected function cashShop(Request $request): Shop
     {
         $shop = $request->attributes->get('cash_shop') ?? $request->user()->shop()->first();
-        abort_unless($shop, 404, 'Vous n’avez pas encore de pharmacie.');
+        abort_unless($shop, 404, 'Vous n’avez pas encore de ' . \App\Support\AppContext::shopNoun() . '.');
         $request->attributes->set('cash_shop', $shop);
 
         return $shop;

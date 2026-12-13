@@ -4,7 +4,10 @@ namespace App\Http\Controllers;
 
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Validation\Rules\Password;
+use Illuminate\Validation\ValidationException;
 
 class ProfileController extends Controller
 {
@@ -78,5 +81,33 @@ class ProfileController extends Controller
             'profile_photo_url' => null,
             'user' => $user->fresh(),
         ]);
+    }
+
+    /**
+     * Changer son mot de passe (ex. : le mot de passe provisoire remis à un pharmacien).
+     * Les autres sessions ouvertes sont fermées ; la session en cours reste active.
+     */
+    public function updatePassword(Request $request): JsonResponse
+    {
+        $data = $request->validate([
+            'current_password' => ['required', 'string'],
+            'password' => ['required', 'string', 'confirmed', 'max:255', Password::min(8)->letters()->numbers()],
+        ], [
+            'password.confirmed' => 'La confirmation ne correspond pas au nouveau mot de passe.',
+        ]);
+
+        $user = $request->user();
+        if (!Hash::check($data['current_password'], $user->password)) {
+            throw ValidationException::withMessages(['current_password' => 'Mot de passe actuel incorrect.']);
+        }
+        if (Hash::check($data['password'], $user->password)) {
+            throw ValidationException::withMessages(['password' => 'Choisissez un mot de passe différent de l’actuel.']);
+        }
+
+        $user->forceFill(['password' => Hash::make($data['password'])])->save();
+        $current = $user->currentAccessToken();
+        $user->tokens()->when($current?->id, fn ($q, $id) => $q->where('id', '!=', $id))->delete();
+
+        return response()->json(['message' => 'Mot de passe modifié. Vos autres sessions ont été fermées.']);
     }
 }

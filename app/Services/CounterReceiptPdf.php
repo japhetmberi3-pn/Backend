@@ -14,6 +14,12 @@ class CounterReceiptPdf
 {
     use \App\Http\Controllers\Backoffice\Concerns\ShopDetails;
 
+    /** Nom affiché en tête du reçu : celui de la plateforme sur PharmaConnect, « ShopX » sur ShopX. */
+    public static function brand(): string
+    {
+        return \App\Support\AppContext::isPharma() ? (string) Settings::get('platform_name') : 'ShopX';
+    }
+
     public function render(CounterSale $sale): string
     {
         $tempDir = storage_path('app/mpdf');
@@ -34,7 +40,7 @@ class CounterReceiptPdf
         $mpdf->WriteHTML(view('pdf.counter-receipt', [
             'sale' => $sale,
             'contact' => $this->details($sale->shop->description),
-            'brand' => Settings::get('platform_name'),
+            'brand' => self::brand(),
             'method' => CounterSales::METHODS[$sale->payment_method] ?? $sale->payment_method,
             'legal' => collect([Settings::get('company_name'), Settings::get('company_rccm') ? 'RCCM ' . Settings::get('company_rccm') : null, Settings::get('company_niu') ? 'NIU ' . Settings::get('company_niu') : null])->filter()->implode(' · '),
         ])->render());

@@ -90,7 +90,7 @@ class CounterSales
             foreach ($wanted as $id => $qty) {
                 $p = $products->get($id);
                 if (!$p || $p->archived_at) {
-                    self::fail('items', 'Un produit du panier n’est plus disponible dans cette pharmacie.');
+                    self::fail('items', 'Un produit du panier n’est plus disponible dans cette ' . \App\Support\AppContext::shopNoun() . '.');
                 }
                 if ($qty > (int) $p->stock) {
                     self::fail('items', "Stock insuffisant pour « {$p->name} » : {$p->stock} en stock.");
@@ -322,7 +322,7 @@ class CounterSales
     private static function ensureActive(Shop $shop): void
     {
         if (($shop->account_status ?? 'active') !== 'active') {
-            self::fail('shop', 'Cette pharmacie est suspendue : la caisse est indisponible.');
+            self::fail('shop', 'Cette ' . \App\Support\AppContext::shopNoun() . ' est suspendue : la caisse est indisponible.');
         }
     }
 

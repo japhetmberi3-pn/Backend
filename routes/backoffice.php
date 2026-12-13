@@ -37,6 +37,7 @@ Route::middleware(['auth:sanctum', 'backoffice'])->group(function () {
         Route::get('/pharmacies', [PharmacyController::class, 'index']);
         Route::get('/pharmacies/{shop}', [PharmacyController::class, 'show']);
     });
+    Route::post('/pharmacies', [PharmacyController::class, 'store'])->middleware('backoffice:pharmacies.validate');
     Route::post('/pharmacies/{shop}/verify', [PharmacyController::class, 'verify'])->middleware('backoffice:pharmacies.validate');
     Route::post('/pharmacies/{shop}/suspend', [PharmacyController::class, 'suspend'])->middleware('backoffice:pharmacies.suspend');
     Route::post('/pharmacies/{shop}/reactivate', [PharmacyController::class, 'reactivate'])->middleware('backoffice:pharmacies.suspend');
@@ -134,6 +135,12 @@ Route::middleware(['auth:sanctum', 'backoffice'])->group(function () {
     });
 
     // Paramètres de la plateforme.
+    // Textes du site PharmaConnect (titres, boutons, mentions).
+    Route::middleware('backoffice:contents.manage')->group(function () {
+        Route::get('/texts', [\App\Http\Controllers\Backoffice\SiteTextController::class, 'show']);
+        Route::patch('/texts', [\App\Http\Controllers\Backoffice\SiteTextController::class, 'update']);
+    });
+
     Route::middleware('backoffice:settings.manage')->group(function () {
         Route::get('/settings', [\App\Http\Controllers\Backoffice\SettingsController::class, 'show']);
         Route::patch('/settings', [\App\Http\Controllers\Backoffice\SettingsController::class, 'update']);

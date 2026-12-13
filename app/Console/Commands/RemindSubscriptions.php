@@ -36,7 +36,7 @@ class RemindSubscriptions extends Command
                 if ($step === null || ($sub->last_reminder_days !== null && $sub->last_reminder_days <= $step)) {
                     return;
                 }
-                $sub->shop?->user?->notify(new SubscriptionNotification('reminder', "Votre abonnement « {$sub->plan->name} » arrive à échéance le {$sub->ends_at->format('d/m/Y')} (" . ($days <= 1 ? 'demain' : "dans {$days} jours") . '). L’équipe MUZAYA vous contactera pour le renouvellement.'));
+                $sub->shop?->user?->notify(new SubscriptionNotification('reminder', "Votre abonnement « {$sub->plan->name} » arrive à échéance le {$sub->ends_at->format('d/m/Y')} (" . ($days <= 1 ? 'demain' : "dans {$days} jours") . '). L’équipe PharmaConnect vous contactera pour le renouvellement.'));
                 $sub->update(['last_reminder_days' => $step]);
                 $sent++;
             });

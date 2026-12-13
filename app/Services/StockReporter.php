@@ -2,38 +2,28 @@
 
 namespace App\Services;
 
-use App\Mail\StockReportMail;
 use App\Models\Product;
 use App\Models\Shop;
 use App\Models\StockMovement;
 use App\Models\StockReport;
 use App\Notifications\StockReportNotification;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Mail;
-use Illuminate\Support\Str;
 
 /**
  * Rapport « état du stock » : 24 h après la première baisse de stock non encore signalée,
- * la pharmacie reçoit une notification dans l'application et un e-mail récapitulatif.
- * Un e-mail qui échoue (Gmail indisponible) est renvoyé au passage suivant.
+ * la pharmacie reçoit une notification (cloche de l'application + alerte sur ses appareils).
+ * Plus d'e-mail : tout passe par les notifications.
  */
 class StockReporter
 {
-    public const MAX_ATTEMPTS = 5;
-
     /**
-     * @return array{reports: int, emailed: int, failed: int}
+     * @return array{reports: int}
      */
     public function run(int $hours = 24): array
     {
-        $result = ['reports' => 0, 'emailed' => 0, 'failed' => 0];
+        $result = ['reports' => 0];
 
-        // 1. Renvoi des e-mails restés en échec.
-        foreach (StockReport::whereNull('emailed_at')->where('attempts', '<', self::MAX_ATTEMPTS)->with(['user', 'shop'])->get() as $report) {
-            $this->email($report) ? $result['emailed']++ : $result['failed']++;
-        }
-
-        // 2. Pharmacies dont une baisse de stock attend depuis au moins $hours heures.
+        // Pharmacies dont une baisse de stock attend depuis au moins $hours heures.
         $shopIds = StockMovement::whereNull('reported_at')
             ->where('change', '<', 0)
             ->whereNotNull('shop_id')
@@ -50,7 +40,6 @@ class StockReporter
 
             $result['reports']++;
             $report->user->notify(new StockReportNotification($report));
-            $this->email($report) ? $result['emailed']++ : $result['failed']++;
         }
 
         return $result;
@@ -124,26 +113,5 @@ class StockReporter
                 'watch' => $watch,
             ])->setRelation('user', $shop->user)->setRelation('shop', $shop);
         });
-    }
-
-    private function email(StockReport $report): bool
-    {
-        if (!$report->user?->email) {
-            $report->update(['attempts' => self::MAX_ATTEMPTS, 'last_error' => 'Aucune adresse e-mail.']);
-
-            return false;
-        }
-
-        try {
-            Mail::to($report->user->email, $report->user->name)->send(new StockReportMail($report));
-            $report->update(['emailed_at' => now(), 'attempts' => $report->attempts + 1, 'last_error' => null]);
-
-            return true;
-        } catch (\Throwable $e) {
-            report($e);
-            $report->update(['attempts' => $report->attempts + 1, 'last_error' => Str::limit($e->getMessage(), 1000)]);
-
-            return false;
-        }
     }
 }

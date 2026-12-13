@@ -138,8 +138,8 @@ class BackofficeTest extends PharmaTestCase
         $this->postJson("/api/backoffice/pharmacies/{$product->shop_id}/suspend", ['reason' => 'Autorisation expirée'], $headers)->assertOk();
 
         $this->app['auth']->forgetGuards();
-        $this->getJson('/api/products/browse', $this->pharmaHeaders())->assertJsonPath('total', 0);
-        $this->getJson("/api/products/{$product->id}", $this->pharmaHeaders())->assertNotFound();
+        $this->getJson('/api/products/browse', $this->memberHeaders())->assertJsonPath('total', 0);
+        $this->getJson("/api/products/{$product->id}", $this->memberHeaders())->assertNotFound();
     }
 
     public function test_suspendre_un_utilisateur_le_deconnecte_et_bloque_la_connexion(): void

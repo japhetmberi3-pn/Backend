@@ -85,6 +85,9 @@ class ShopController extends Controller
      */
     public function store(Request $request)
     {
+        // PharmaConnect : une pharmacie n'est créée que par l'équipe PharmaConnect (back-office).
+        abort_if(\App\Support\AppContext::isPharma(), 403, 'Les pharmacies sont inscrites par l’équipe PharmaConnect.');
+
         if ($request->user()->shop) {
             return response()->json([
                 'message' => 'Vous avez déjà une boutique.',
@@ -108,7 +111,7 @@ class ShopController extends Controller
         ], 201);
     }
 
-    /** Page publique d'une pharmacie : 404 si elle est suspendue ou refusée par MUZAYA. */
+    /** Page publique d'une pharmacie : 404 si elle est suspendue ou refusée par PharmaConnect. */
     public function show(Shop $shop)
     {
         abort_unless(Shop::publiclyVisible()->whereKey($shop->id)->exists(), 404);

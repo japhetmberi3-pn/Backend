@@ -22,6 +22,8 @@ class PublicContentController extends Controller
             'slides' => (clone $published)->where('type', 'slide')->whereNotNull('image')->get(['title', 'body', 'image', 'link'])
                 ->map(fn (Content $c) => ['title' => $c->title, 'body' => $c->body, 'image_url' => $c->image_url, 'link' => $c->link])->values(),
             'settings' => Settings::all(publicOnly: true),
+            // Textes modifiés dans le back-office (module « Textes du site »).
+            'texts' => (object) \App\Services\SiteTexts::overrides(),
         ]);
     }
 

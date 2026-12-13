@@ -148,4 +148,10 @@ class User extends Authenticatable
     {
         return $this->name . ' <' . $this->email . '>';
     }
+
+    /** Appareils abonnés aux notifications push. */
+    public function pushSubscriptions(): \Illuminate\Database\Eloquent\Relations\HasMany
+    {
+        return $this->hasMany(PushSubscription::class);
+    }
 }

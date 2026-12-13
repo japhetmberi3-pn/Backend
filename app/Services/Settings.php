@@ -47,7 +47,6 @@ class Settings
         'maintenance_mode' => ['site', 'Mode maintenance', 'bool', false, ['boolean'], true, 'Le site affiche une page de maintenance ; commandes et inscriptions sont suspendues.'],
         'maintenance_message' => ['site', 'Message d’information', 'text', null, ['nullable', 'string', 'max:300'], true, 'Bandeau en haut du site (et texte de la page de maintenance).'],
         'client_registration_open' => ['site', 'Inscription des clients ouverte', 'bool', true, ['boolean'], true, 'Fermée : plus de nouveau compte client (formulaire et Google).'],
-        'pharmacy_registration_open' => ['site', 'Inscription des pharmacies ouverte', 'bool', true, ['boolean'], true, 'Fermée : le lien « Inscrire ma pharmacie » disparaît.'],
         // Commandes
         'reservation_hours' => ['orders', 'Expiration des réservations (heures)', 'int', 48, ['integer', 'min:1', 'max:720'], false, 'Une réservation non confirmée est annulée et son stock libéré après ce délai.'],
         'delivery_enabled' => ['orders', 'Livraison à domicile proposée', 'bool', true, ['boolean'], true, 'Désactivée : seul le retrait en pharmacie est possible.'],
@@ -57,7 +56,7 @@ class Settings
         // Stocks
         'low_stock_threshold' => ['stock', 'Seuil de stock faible', 'int', 5, ['integer', 'min:1', 'max:1000'], true, 'Un produit à ce niveau ou moins est signalé « stock faible ».'],
         'expiry_alert_days' => ['stock', 'Alerte de péremption (jours)', 'int', 90, ['integer', 'min:7', 'max:730'], false, 'Un lot qui périme dans ce délai est signalé.'],
-        'stock_report_delay_hours' => ['stock', 'Délai du rapport de stock (heures)', 'int', 24, ['integer', 'min:1', 'max:168'], false, 'Rapport envoyé à la pharmacie après une baisse de stock.'],
+        'stock_report_delay_hours' => ['stock', 'Délai du rapport de stock (heures)', 'int', 24, ['integer', 'min:1', 'max:168'], false, 'Notification envoyée à la pharmacie après une baisse de stock.'],
         'certification_min_products' => ['stock', 'Produits en vente pour la certification', 'int', null, ['integer', 'min:1', 'max:10000'], false, 'Modifier ce nombre recalcule aussitôt toutes les pharmacies.'],
         // Abonnements
         'subscription_reminder_days' => ['subscriptions', 'Rappels avant échéance (jours)', 'list', '15,7,1', ['string', 'max:40', 'regex:/^\s*\d{1,3}(\s*,\s*\d{1,3}){0,5}\s*$/'], false, 'Jours avant l’échéance où le pharmacien est prévenu, séparés par des virgules.'],

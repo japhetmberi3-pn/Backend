@@ -2,7 +2,6 @@
 
 namespace Tests\Feature;
 
-use App\Mail\StockReportMail;
 use App\Models\StockMovement;
 use App\Models\StockReport;
 use App\Support\AppContext;
@@ -52,10 +51,10 @@ class StockReportTest extends PharmaTestCase
         $this->artisan('stock:report', ['--app' => 'pharmaconnect'])->assertSuccessful();
 
         $this->assertSame(0, StockReport::count());
-        Mail::assertNotSent(StockReportMail::class);
+        $this->assertNoStockEmail();
     }
 
-    public function test_24_heures_apres_la_pharmacie_recoit_la_notification_et_l_email(): void
+    public function test_24_heures_apres_la_pharmacie_recoit_la_notification_sans_email(): void
     {
         $seller = $this->seller();
         $doliprane = $this->productOf($seller, ['name' => 'Doliprane', 'stock' => 10]);
@@ -71,7 +70,6 @@ class StockReportTest extends PharmaTestCase
 
         $report = StockReport::sole();
         $this->assertSame($seller->id, $report->user_id);
-        $this->assertNotNull($report->emailed_at);
 
         $lines = collect($report->lines)->keyBy('name');
         $this->assertSame(['start' => 4, 'out' => 4, 'current' => 0, 'state' => 'Rupture'], collect($lines['Amoxicilline'])->only(['start', 'out', 'current', 'state'])->all());
@@ -79,54 +77,46 @@ class StockReportTest extends PharmaTestCase
         $this->assertEqualsCanonicalizing(['Amoxicilline', 'Vitamine C'], collect($report->watch)->pluck('name')->all());
 
         // Message dans l'application.
-        $notification = $seller->fresh()->notifications()->sole();
+        $notification = $seller->fresh()->notifications()->get()->where("data.type", "stock_report")->sole();
         $this->assertSame('stock_report', $notification->data['type']);
         $this->assertStringContainsString('2 produits ont baissé', $notification->data['message']);
         $this->assertStringContainsString('2 en rupture', $notification->data['message']);
 
-        // E-mail avec l'état du stock.
-        Mail::assertSent(StockReportMail::class, function (StockReportMail $mail) use ($seller) {
-            $html = $mail->render();
-
-            return $mail->hasTo($seller->email)
-                && str_contains($mail->envelope()->subject, '2 produits en rupture')
-                && str_contains($html, 'Doliprane')
-                && str_contains($html, 'Vitamine C');
-        });
+        // Plus d'e-mail : le rapport passe uniquement par la notification.
+        $this->assertNoStockEmail();
 
         // Pas de second envoi pour les mêmes mouvements.
         $this->travel(2)->hours();
         $this->artisan('stock:report', ['--app' => 'pharmaconnect'])->assertSuccessful();
         $this->assertSame(1, StockReport::count());
-        Mail::assertSent(StockReportMail::class, 1);
+        $this->assertSame(1, $this->stockNotifications($seller));
+        $this->assertNoStockEmail();
     }
 
-    public function test_un_email_en_echec_est_renvoye_au_passage_suivant(): void
+    public function test_le_rapport_arrive_aussi_sur_l_appareil_du_pharmacien(): void
     {
+        [$public, $private] = \App\Services\WebPush::generateVapidKeys();
+        config(['services.webpush.public_key' => $public, 'services.webpush.private_key' => $private]);
+        \Illuminate\Support\Facades\Http::fake(['*' => \Illuminate\Support\Facades\Http::response('', 201)]);
+        $this->withoutDefer();
+
         $seller = $this->seller();
         $this->sell($this->client(), $this->productOf($seller, ['stock' => 10]), 2);
-        $this->travel(25)->hours();
-
-        // Vrai mailer, mais serveur injoignable : l'envoi échoue comme quand Gmail est indisponible.
-        (new \Illuminate\Mail\MailServiceProvider($this->app))->register();
-        Mail::clearResolvedInstances();
-        config([
-            'mail.mailers.injoignable' => ['transport' => 'smtp', 'host' => '127.0.0.1', 'port' => 1, 'timeout' => 1],
-            'mail.default' => 'injoignable',
+        $key = openssl_pkey_new(['curve_name' => 'prime256v1', 'private_key_type' => OPENSSL_KEYTYPE_EC]);
+        \App\Models\PushSubscription::create([
+            'user_id' => $seller->id,
+            'endpoint' => 'https://fcm.googleapis.com/fcm/send/pharmacien',
+            'endpoint_hash' => \App\Models\PushSubscription::hashOf('https://fcm.googleapis.com/fcm/send/pharmacien'),
+            'p256dh' => \App\Services\WebPush::b64e(\App\Services\WebPush::rawPublicKey($key)),
+            'auth' => \App\Services\WebPush::b64e(random_bytes(16)),
         ]);
+        \Illuminate\Support\Facades\Http::fake(['*' => \Illuminate\Support\Facades\Http::response('', 201)]);
+
+        $this->travel(25)->hours();
         $this->artisan('stock:report', ['--app' => 'pharmaconnect'])->assertSuccessful();
 
-        $report = StockReport::sole();
-        $this->assertNull($report->emailed_at);
-        $this->assertSame(1, $report->attempts);
-        $this->assertSame(1, $seller->fresh()->notifications()->count());
-
-        Mail::clearResolvedInstances();
-        Mail::fake();
-        $this->artisan('stock:report', ['--app' => 'pharmaconnect'])->assertSuccessful();
-
-        $this->assertNotNull($report->fresh()->emailed_at);
-        $this->assertSame(1, $seller->fresh()->notifications()->count()); // pas de notification en double
+        $this->assertNoStockEmail();
+        \Illuminate\Support\Facades\Http::assertSent(fn ($request) => $request->url() === 'https://fcm.googleapis.com/fcm/send/pharmacien');
     }
 
     public function test_une_hausse_seule_ne_declenche_pas_de_rapport(): void
@@ -143,5 +133,17 @@ class StockReportTest extends PharmaTestCase
         $this->travel(30)->hours();
         $this->artisan('stock:report', ['--app' => 'pharmaconnect'])->assertSuccessful();
         $this->assertSame(0, StockReport::count());
+    }
+
+    /** Rapports de stock reçus (la vente du test notifie aussi « Nouvelle commande »). */
+    private function stockNotifications($seller): int
+    {
+        return $seller->fresh()->notifications()->get()->where('data.type', 'stock_report')->count();
+    }
+
+    /** Seuls les e-mails de commande partent : plus aucun e-mail de rapport de stock. */
+    private function assertNoStockEmail(): void
+    {
+        Mail::assertNotSent(fn (\Illuminate\Mail\Mailable $mail) => ! $mail instanceof \App\Mail\OrderPlacedMail);
     }
 }

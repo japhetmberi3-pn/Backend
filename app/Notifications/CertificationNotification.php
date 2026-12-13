@@ -26,7 +26,7 @@ class CertificationNotification extends Notification
             'granted' => $this->granted,
             'message' => $this->granted
                 ? "Félicitations : votre pharmacie est désormais certifiée PharmaConnect ({$this->threshold} produits en vente). Le badge apparaît sur votre fiche publique"
-                    . ($this->plan ? " et votre abonnement « {$this->plan} » est activé. L’équipe MUZAYA vous contactera pour les modalités." : '. L’équipe MUZAYA vous contactera pour votre abonnement.')
+                    . ($this->plan ? " et votre abonnement « {$this->plan} » est activé. L’équipe PharmaConnect vous contactera pour les modalités." : '. L’équipe PharmaConnect vous contactera pour votre abonnement.')
                 : "Votre pharmacie est repassée sous {$this->threshold} produits en vente : la certification PharmaConnect est suspendue jusqu'à ce que vous atteigniez à nouveau ce seuil.",
             'url' => $this->granted ? '/pharmacie/abonnement' : '/pharmacie/catalogue',
         ];

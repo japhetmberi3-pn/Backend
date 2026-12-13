@@ -137,7 +137,7 @@ class SecurityAuditTest extends PharmaTestCase
     {
         AppContext::use(AppContext::PHARMA);
         Http::fake(['*' => Http::response(['code' => 'NoRoute'], 400)]);
-        $h = $this->pharmaHeaders();
+        $h = $this->memberHeaders();
         $ok = 'from_lat=-4.26&from_lng=15.24&to_lat=-4.27&to_lng=15.28';
 
         $this->getJson("/api/route?{$ok}&mode=" . urlencode('car/../../../etc'), $h)->assertUnprocessable()->assertJsonValidationErrors('mode');
@@ -153,7 +153,7 @@ class SecurityAuditTest extends PharmaTestCase
     {
         AppContext::use(AppContext::PHARMA);
         Http::fake(['*' => Http::response(['code' => 'NoRoute'], 400)]);
-        $h = $this->pharmaHeaders();
+        $h = $this->memberHeaders();
 
         for ($i = 0; $i < 30; $i++) {
             $this->getJson('/api/route?from_lat=-4.26&from_lng=15.24&to_lat=-4.27&to_lng=15.' . (280 + $i), $h)->assertUnprocessable();
@@ -177,7 +177,7 @@ class SecurityAuditTest extends PharmaTestCase
         AppContext::use(AppContext::PHARMA);
         $product = $this->productOf($this->seller());
         $product->shop->forceFill(['verification_note' => 'note interne', 'verified_by' => 'Équipe', 'suspension_reason' => 'x'])->save();
-        $h = $this->pharmaHeaders();
+        $h = $this->memberHeaders();
 
         $payloads = [
             $this->getJson('/api/shops', $h)->json('0'),

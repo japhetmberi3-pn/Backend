@@ -14,15 +14,26 @@ class PharmaPublicPagesTest extends PharmaTestCase
 {
     use CreatesShopData;
 
-    public function test_les_pharmacies_sont_visibles_sans_connexion(): void
+    public function test_pharmaconnect_est_reserve_aux_comptes_connectes(): void
     {
         AppContext::use(AppContext::PHARMA);
         $product = $this->productOf($this->seller(), ['name' => 'Doliprane']);
 
-        $this->getJson('/api/shops', $this->pharmaHeaders())->assertOk()->assertJsonCount(1)
+        // Visiteur non connecté : rien du catalogue, des pharmacies ni de l'itinéraire.
+        foreach (['/api/shops', "/api/shops/{$product->shop_id}", "/api/products/{$product->id}", "/api/products/{$product->id}/offers",
+            '/api/products/browse', '/api/products/search?q=Doli', '/api/seo/sitemap', '/api/route?from_lat=-4.26&from_lng=15.24&to_lat=-4.27&to_lng=15.28'] as $url) {
+            $this->getJson($url, $this->pharmaHeaders())->assertUnauthorized()
+                ->assertJsonPath('message', 'Connectez-vous pour accéder à PharmaConnect.');
+        }
+        // Un jeton invalide ne passe pas non plus.
+        $this->getJson('/api/shops', $this->pharmaHeaders('1|faux'))->assertUnauthorized();
+        // La page de connexion lit toujours les réglages du site.
+        $this->getJson('/api/site', $this->pharmaHeaders())->assertOk();
+
+        $this->getJson('/api/shops', $this->memberHeaders())->assertOk()->assertJsonCount(1)
             ->assertJsonPath('0.products.0.name', 'Doliprane')
             ->assertJsonMissingPath('0.suspension_reason');
-        $this->getJson("/api/shops/{$product->shop_id}", $this->pharmaHeaders())->assertOk()
+        $this->getJson("/api/shops/{$product->shop_id}", $this->memberHeaders())->assertOk()
             ->assertJsonPath('products.0.name', 'Doliprane')
             ->assertJsonMissingPath('verification_note');
     }
@@ -36,9 +47,9 @@ class PharmaPublicPagesTest extends PharmaTestCase
         $rejected->forceFill(['verification_status' => 'rejected'])->save();
         $visible = $this->seller()->shop;
 
-        $this->getJson('/api/shops', $this->pharmaHeaders())->assertOk()->assertJsonCount(1)->assertJsonPath('0.id', $visible->id);
-        $this->getJson("/api/shops/{$suspended->id}", $this->pharmaHeaders())->assertNotFound();
-        $this->getJson("/api/shops/{$rejected->id}", $this->pharmaHeaders())->assertNotFound();
+        $this->getJson('/api/shops', $this->memberHeaders())->assertOk()->assertJsonCount(1)->assertJsonPath('0.id', $visible->id);
+        $this->getJson("/api/shops/{$suspended->id}", $this->memberHeaders())->assertNotFound();
+        $this->getJson("/api/shops/{$rejected->id}", $this->memberHeaders())->assertNotFound();
     }
 
     public function test_les_produits_archives_ne_sont_pas_listes_dans_la_pharmacie(): void
@@ -48,7 +59,7 @@ class PharmaPublicPagesTest extends PharmaTestCase
         $this->productOf($seller, ['name' => 'Visible']);
         $this->productOf($seller, ['name' => 'Archivé'])->forceFill(['archived_at' => now()])->save();
 
-        $this->getJson("/api/shops/{$seller->shop->id}", $this->pharmaHeaders())->assertOk()
+        $this->getJson("/api/shops/{$seller->shop->id}", $this->memberHeaders())->assertOk()
             ->assertJsonCount(1, 'products')->assertJsonPath('products.0.name', 'Visible');
     }
 
@@ -58,7 +69,7 @@ class PharmaPublicPagesTest extends PharmaTestCase
         $product = $this->productOf($this->seller());
         $product->shop->forceFill(['verification_note' => 'note interne', 'verified_by' => 'Équipe'])->save();
 
-        $this->getJson("/api/products/{$product->id}", $this->pharmaHeaders())->assertOk()
+        $this->getJson("/api/products/{$product->id}", $this->memberHeaders())->assertOk()
             ->assertJsonMissingPath('shop.verification_note')->assertJsonMissingPath('shop.verified_by');
     }
 
@@ -71,7 +82,7 @@ class PharmaPublicPagesTest extends PharmaTestCase
         $this->productOf($hidden, ['name' => 'Caché']);
         $hidden->shop->forceFill(['account_status' => 'suspended'])->save();
 
-        $res = $this->getJson('/api/seo/sitemap', $this->pharmaHeaders())->assertOk();
+        $res = $this->getJson('/api/seo/sitemap', $this->memberHeaders())->assertOk();
         $this->assertSame(['Coartem'], collect($res->json('products'))->pluck('name')->all());
         $this->assertSame([$seller->shop->id], collect($res->json('pharmacies'))->pluck('id')->all());
     }
@@ -88,7 +99,7 @@ class PharmaPublicPagesTest extends PharmaTestCase
             ->assertOk()->assertJsonPath('shop.latitude', -4.2634);
 
         $this->app['auth']->forgetGuards();
-        $this->getJson("/api/shops/{$seller->shop->id}", $headers)->assertJsonPath('longitude', 15.2429);
+        $this->getJson("/api/shops/{$seller->shop->id}", $this->memberHeaders())->assertJsonPath('longitude', 15.2429);
 
         $this->actingAs($seller, 'sanctum')->patchJson('/api/shop/location', ['latitude' => null, 'longitude' => null], $headers)->assertOk();
         $this->assertNull($seller->shop->fresh()->latitude);
@@ -110,13 +121,13 @@ class PharmaPublicPagesTest extends PharmaTestCase
         $near = $this->seller()->shop;  // centre de Brazzaville
         $near->forceFill(['latitude' => -4.2690, 'longitude' => 15.2830])->save();
 
-        $res = $this->getJson('/api/shops?lat=-4.2634&lng=15.2429', $this->pharmaHeaders())->assertOk();
+        $res = $this->getJson('/api/shops?lat=-4.2634&lng=15.2429', $this->memberHeaders())->assertOk();
 
         $this->assertSame([$near->id, $far->id, $unplaced->id], collect($res->json())->pluck('id')->all());
         $this->assertEqualsWithDelta(4.5, $res->json('0.distance_km'), 0.5);
         $this->assertEqualsWithDelta(380, $res->json('1.distance_km'), 15);
         $this->assertNull($res->json('2.distance_km'));
-        $this->getJson('/api/shops?lat=-4.26', $this->pharmaHeaders())->assertUnprocessable();
+        $this->getJson('/api/shops?lat=-4.26', $this->memberHeaders())->assertUnprocessable();
     }
 
     public function test_la_recherche_d_adresse_passe_par_openstreetmap_et_reste_au_congo(): void
@@ -158,7 +169,7 @@ class PharmaPublicPagesTest extends PharmaTestCase
             ]]],
         ]]])]);
 
-        $res = $this->getJson('/api/route?from_lat=-4.2634&from_lng=15.2429&to_lat=-4.269&to_lng=15.283&mode=foot', $this->pharmaHeaders())->assertOk()
+        $res = $this->getJson('/api/route?from_lat=-4.2634&from_lng=15.2429&to_lat=-4.269&to_lng=15.283&mode=foot', $this->memberHeaders())->assertOk()
             ->assertJsonPath('distance', 5759)->assertJsonPath('mode', 'foot')
             ->assertJsonPath('path.0', [-4.2634, 15.2429])
             ->assertJsonPath('steps.1.modifier', 'left')->assertJsonPath('steps.1.name', 'Avenue des Trois Martyrs');
@@ -174,9 +185,9 @@ class PharmaPublicPagesTest extends PharmaTestCase
             ->push(['code' => 'NoRoute', 'message' => 'Impossible route'], 400);
         $q = '/api/route?from_lat=-4.2634&from_lng=15.2429&to_lat=-4.269&to_lng=15.283';
 
-        $this->getJson($q, $this->pharmaHeaders())->assertStatus(503);
-        $this->getJson($q, $this->pharmaHeaders())->assertUnprocessable(); // la panne n'a pas été gardée en cache
-        $this->getJson('/api/route?from_lat=-4.26', $this->pharmaHeaders())->assertUnprocessable()->assertJsonValidationErrors(['from_lng', 'to_lat', 'to_lng']);
+        $this->getJson($q, $this->memberHeaders())->assertStatus(503);
+        $this->getJson($q, $this->memberHeaders())->assertUnprocessable(); // la panne n'a pas été gardée en cache
+        $this->getJson('/api/route?from_lat=-4.26', $this->memberHeaders())->assertUnprocessable()->assertJsonValidationErrors(['from_lng', 'to_lat', 'to_lng']);
     }
 
     public function test_comparer_le_meme_medicament_dans_toutes_les_pharmacies(): void
@@ -195,23 +206,30 @@ class PharmaPublicPagesTest extends PharmaTestCase
         $this->productOf($hidden, ['name' => 'Doliprane', 'dosage' => '500 mg', 'price' => 100, 'stock' => 9]);
         $hidden->shop->forceFill(['account_status' => 'suspended'])->save(); // pharmacie suspendue : invisible
 
-        $r = $this->getJson("/api/products/{$pa->id}/offers", $this->pharmaHeaders())->assertOk()
+        $r = $this->getJson("/api/products/{$pa->id}/offers", $this->memberHeaders())->assertOk()
             ->assertJsonPath('summary.pharmacies', 3)->assertJsonPath('summary.in_stock', 2)
             ->assertJsonPath('summary.min_price', 1200)->assertJsonPath('summary.max_price', 1500);
         $this->assertSame([1200.0, 1500.0, 900.0], array_map('floatval', array_column($r->json('offers'), 'price')));
         $this->assertArrayNotHasKey('user', $r->json('offers.0'));
 
         // Autour de moi (Brazzaville) : la plus proche d'abord, distance calculée.
-        $near = $this->getJson("/api/products/{$pa->id}/offers?lat=-4.27&lng=15.25&sort=distance", $this->pharmaHeaders())->assertOk();
+        $near = $this->getJson("/api/products/{$pa->id}/offers?lat=-4.27&lng=15.25&sort=distance", $this->memberHeaders())->assertOk();
         $this->assertSame($a->shop->id, $near->json('offers.0.shop.id'));
         $this->assertLessThan(2, $near->json('offers.0.distance_km'));
-        $this->getJson("/api/products/{$pa->id}/offers?lat=abc&lng=1", $this->pharmaHeaders())->assertUnprocessable();
+        $this->getJson("/api/products/{$pa->id}/offers?lat=abc&lng=1", $this->memberHeaders())->assertUnprocessable();
 
-        $this->getJson("/api/products/{$code->id}/offers", $this->pharmaHeaders())->assertJsonPath('summary.pharmacies', 2);
+        $this->getJson("/api/products/{$code->id}/offers", $this->memberHeaders())->assertJsonPath('summary.pharmacies', 2);
 
         // Les cartes de la recherche annoncent la comparaison.
-        $browse = $this->getJson('/api/products/browse?q=Doliprane', $this->pharmaHeaders())->assertOk();
+        $browse = $this->getJson('/api/products/browse?q=Doliprane', $this->memberHeaders())->assertOk();
         $card = collect($browse->json('data'))->firstWhere('id', $pa->id);
         $this->assertSame(['pharmacies' => 3, 'in_stock' => 2, 'min_price' => 1200], array_map(fn ($v) => is_float($v) ? (int) $v : $v, $card['comparison']));
+    }
+
+    public function test_shopx_reste_public(): void
+    {
+        $this->productOf($this->seller(), ['name' => 'Chemise']);
+        $this->getJson('/api/shops', ['Accept' => 'application/json'])->assertOk()->assertJsonCount(1);
+        $this->getJson('/api/products/browse', ['Accept' => 'application/json'])->assertOk();
     }
 }

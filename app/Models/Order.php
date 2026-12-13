@@ -56,12 +56,49 @@ class Order extends Model
     // "payment_method" et écraserait le code du mode de paiement.
 
     /** Caractères du n° de suivi : sans 0/O ni 1/I/L, pour être dicté ou recopié sans erreur. */
+    /** PharmaConnect : une commande terminée ou annulée reste visible 30 jours dans l'historique du client. */
+    public const CLIENT_HISTORY_DAYS = 30;
+
+    public const FINISHED_STATUSES = ['delivered', 'cancelled', 'completed'];
+
+    /**
+     * Commandes que le client voit encore : en cours, ou terminées depuis moins de 30 jours.
+     * Les données restent en base (comptabilité et stock de la pharmacie) : elles sortent seulement de sa vue.
+     */
+    public function scopeVisibleToClient($query)
+    {
+        if (!\App\Support\AppContext::isPharma()) {
+            return $query;
+        }
+
+        return $query->where(fn ($q) => $q->whereNotIn('status', self::FINISHED_STATUSES)
+            ->orWhere('updated_at', '>=', now()->subDays(self::CLIENT_HISTORY_DAYS)));
+    }
+
+    public function visibleToClient(): bool
+    {
+        return !\App\Support\AppContext::isPharma()
+            || !in_array($this->status, self::FINISHED_STATUSES, true)
+            || $this->updated_at === null
+            || $this->updated_at->gte(now()->subDays(self::CLIENT_HISTORY_DAYS));
+    }
+
     private const TRACKING_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
 
     protected static function booted(): void
     {
         static::creating(function (Order $order) {
             $order->tracking_number ??= self::newTrackingNumber($order->getConnection()->getName());
+        });
+
+        // Le client est prévenu à chaque changement de statut (cloche + notification sur l'appareil),
+        // quel que soit l'écran qui le change (site, back-office, expiration automatique).
+        static::updated(function (Order $order) {
+            $actor = auth()->user();
+            $self = $actor instanceof \App\Models\User && $actor->id === $order->user_id; // le client a agi lui-même
+            if (!$self && $order->wasChanged('status') && isset(\App\Notifications\OrderStatusNotification::MESSAGES[$order->status])) {
+                rescue(fn () => $order->user?->notify(new \App\Notifications\OrderStatusNotification($order)), report: true);
+            }
         });
     }
 

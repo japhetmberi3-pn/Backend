@@ -75,7 +75,7 @@ class RouteController extends Controller
             return response()->json(['message' => 'Le calcul d’itinéraire est momentanément indisponible. Utilisez « Ouvrir dans Google Maps ».'], 503);
         }
         if ($route === false) {
-            return response()->json(['message' => 'Aucun itinéraire trouvé entre votre position et la pharmacie.'], 422);
+            return response()->json(['message' => 'Aucun itinéraire trouvé entre votre position et la ' . \App\Support\AppContext::shopNoun() . '.'], 422);
         }
 
         return response()->json([...$route, 'mode' => $mode]);

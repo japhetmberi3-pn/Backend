@@ -32,13 +32,13 @@ class ProductFilterTest extends PharmaTestCase
 
     private function names(array $query): array
     {
-        return collect($this->getJson('/api/products/browse?' . http_build_query($query), $this->pharmaHeaders())->assertOk()->json('data'))
+        return collect($this->getJson('/api/products/browse?' . http_build_query($query), $this->memberHeaders())->assertOk()->json('data'))
             ->pluck('name')->all();
     }
 
     public function test_sans_filtre_tous_les_produits_avec_les_facettes(): void
     {
-        $res = $this->getJson('/api/products/browse?sort=name', $this->pharmaHeaders())->assertOk();
+        $res = $this->getJson('/api/products/browse?sort=name', $this->memberHeaders())->assertOk();
 
         $this->assertSame(['Amoxicilline 500', 'Doliprane 1000', 'Efferalgan', 'Vitamine C 100%'], collect($res->json('data'))->pluck('name')->all());
         $this->assertSame(4, $res->json('total'));
@@ -75,11 +75,11 @@ class ProductFilterTest extends PharmaTestCase
 
     public function test_pagination_et_parametres_invalides(): void
     {
-        $res = $this->getJson('/api/products/browse?per_page=3&page=2&sort=name', $this->pharmaHeaders())->assertOk();
+        $res = $this->getJson('/api/products/browse?per_page=3&page=2&sort=name', $this->memberHeaders())->assertOk();
         $this->assertSame(['Vitamine C 100%'], collect($res->json('data'))->pluck('name')->all());
         $this->assertSame(2, $res->json('last_page'));
 
-        $this->getJson('/api/products/browse?sort=hack', $this->pharmaHeaders())->assertUnprocessable();
-        $this->getJson('/api/products/browse?per_page=1000', $this->pharmaHeaders())->assertUnprocessable();
+        $this->getJson('/api/products/browse?sort=hack', $this->memberHeaders())->assertUnprocessable();
+        $this->getJson('/api/products/browse?per_page=1000', $this->memberHeaders())->assertUnprocessable();
     }
 }

@@ -2,6 +2,14 @@
 
 return [
 
+    // Notifications push sur les appareils (Web Push, clés VAPID : php artisan webpush:vapid).
+    'webpush' => [
+        'public_key' => env('WEBPUSH_PUBLIC_KEY'),
+        'private_key' => env('WEBPUSH_PRIVATE_KEY'),
+        'subject' => env('WEBPUSH_SUBJECT', 'mailto:support@pharmaconnect.cg'),
+    ],
+
+
     /*
     |--------------------------------------------------------------------------
     | Third Party Services

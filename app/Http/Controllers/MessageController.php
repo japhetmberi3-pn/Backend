@@ -233,6 +233,14 @@ class MessageController extends Controller
             new MessageSent($message)
         );
 
+        // Notification sur l'appareil du destinataire (comme un SMS reçu).
+        \App\Services\WebPush::toUser($otherUser, [
+            'title' => $request->user()->name,
+            'body' => \Illuminate\Support\Str::limit($message->message, 140),
+            'url' => '/messages?to=' . $request->user()->id,
+            'tag' => 'message-' . $conversation->id,
+        ]);
+
         return response()->json([
             'message' =>
                 'Message envoyé avec succès.',

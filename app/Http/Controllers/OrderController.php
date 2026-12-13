@@ -34,7 +34,7 @@ class OrderController extends Controller
 
         // CLIENT
         if ($user->role === 'client') {
-            $query->where('user_id', $user->id);
+            $query->where('user_id', $user->id)->visibleToClient();
         }
 
         // VENDEUR
@@ -180,7 +180,8 @@ class OrderController extends Controller
     private function canView($user, Order $order): bool
     {
         if ($user->role === 'client') {
-            return $order->user_id === $user->id;
+            // Après 30 jours, une commande terminée sort de l'historique du client (PharmaConnect).
+            return $order->user_id === $user->id && $order->visibleToClient();
         }
 
         if ($user->role === 'admin') {
@@ -242,6 +243,22 @@ class OrderController extends Controller
      * Une erreur d'envoi ne fait jamais échouer la commande :
      * le mail est mis en attente puis renvoyé automatiquement.
      */
+    /** Chaque pharmacien concerné est prévenu de la nouvelle commande (cloche + appareil). */
+    private function notifySellers(Order $order): void
+    {
+        rescue(function () use ($order) {
+            $order->loadMissing(['user', 'items.product.user']);
+            $order->items
+                ->groupBy(fn ($item) => $item->product?->user?->id)
+                ->each(function ($items) use ($order) {
+                    $seller = $items->first()->product?->user;
+                    if ($seller && in_array($seller->role, ['vendeur', 'seller'], true)) {
+                        $seller->notify(new \App\Notifications\NewOrderNotification($order, $items->count(), $order->user?->name ?? 'un client'));
+                    }
+                });
+        }, report: true);
+    }
+
     private function sendOrderEmails(Order $order): void
     {
         try {
@@ -615,6 +632,7 @@ class OrderController extends Controller
             // E-MAILS (client, admin, vendeurs concernés)
             // =========================================================
             $this->sendOrderEmails($order);
+            $this->notifySellers($order);
 
             // =========================================================
             // RÉPONSE
