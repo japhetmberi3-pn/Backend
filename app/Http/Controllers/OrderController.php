@@ -314,6 +314,26 @@ class OrderController extends Controller
         }
     }
 
+    /** Service de livraison : celui choisi (s'il est actif), sinon le premier proposé. */
+    private function deliveryMethod(?int $id): ?\App\Models\DeliveryMethod
+    {
+        if (!\App\Support\AppContext::isPharma() || !\Illuminate\Support\Facades\Schema::connection((new Order)->getConnectionName() ?? config('database.default'))->hasTable('delivery_methods')) {
+            return null;
+        }
+        $active = \App\Models\DeliveryMethod::where('active', true);
+        if ($id !== null) {
+            $m = (clone $active)->find($id);
+            if (!$m) {
+                throw \Illuminate\Validation\ValidationException::withMessages(['delivery_method_id' => 'Ce service de livraison n’est plus proposé : choisissez-en un autre.']);
+            }
+
+            return $m;
+        }
+
+        return $active->orderBy('position')->orderBy('price')->first()
+            ?? throw \Illuminate\Validation\ValidationException::withMessages(['order_type' => 'La livraison n’est pas encore disponible : choisissez le retrait en pharmacie.']);
+    }
+
     public function store(Request $request)
     {
         // Règles de la plateforme (module Paramètres du back-office).
@@ -442,6 +462,9 @@ class OrderController extends Controller
                 'max:2000',
             ],
 
+            // Service de livraison choisi par le client (PharmaConnect)
+            'delivery_method_id' => ['nullable', 'integer'],
+
             'delivery_date' => [
                 'required_if:order_type,delivery',
                 'nullable',
@@ -479,17 +502,21 @@ class OrderController extends Controller
             ], 422);
         }
 
+        // Service de livraison choisi (vérifié avant tout enregistrement).
+        $deliveryMethod = $validated['order_type'] === 'delivery' ? $this->deliveryMethod($validated['delivery_method_id'] ?? null) : null;
+
         try {
             $order = DB::transaction(function () use (
                 $items,
                 $validated,
                 $client,
-                $paymentMethod
+                $paymentMethod,
+                $deliveryMethod
             ) {
                 // =====================================================
                 // CRÉER LA COMMANDE
                 // =====================================================
-                $order = Order::create([
+                $order = new Order([
                     'user_id' => $client->id,
                     'status' => 'pending',
 
@@ -523,6 +550,11 @@ class OrderController extends Controller
                     'delivery_date' => $validated['delivery_date'] ?? null,
                     'delivery_time' => $validated['delivery_time'] ?? null,
                 ]);
+                // Service de livraison choisi : son prix devient les frais de livraison.
+                if ($deliveryMethod) {
+                    $order->forceFill(['delivery_method_id' => $deliveryMethod->id, 'delivery_method_name' => $deliveryMethod->name, 'delivery_fee' => $deliveryMethod->price]);
+                }
+                $order->save();
 
                 // =====================================================
                 // RÉCUPÉRER LE PANIER DU CLIENT
@@ -646,6 +678,7 @@ class OrderController extends Controller
             // =========================================================
             $this->sendOrderEmails($order);
             $this->notifySellers($order);
+            rescue(fn () => \App\Services\Deliveries::placed($order), report: true);
             rescue(fn () => UserHistoryController::orderPlaced($order), report: true);
 
             // =========================================================

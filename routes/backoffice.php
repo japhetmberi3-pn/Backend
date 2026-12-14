@@ -105,7 +105,9 @@ Route::middleware(['auth:sanctum', 'backoffice'])->group(function () {
 
     // Livraisons à domicile (toutes les pharmacies).
     Route::get('/deliveries', [DeliveryController::class, 'index'])->middleware('backoffice:orders.view');
+    Route::get('/deliveries/{order}', [DeliveryController::class, 'show'])->whereNumber('order')->middleware('backoffice:orders.view');
     Route::get('/couriers', [DeliveryController::class, 'couriers'])->middleware('backoffice:orders.view');
+    Route::get('/delivery-methods', [\App\Http\Controllers\DeliveryMethodController::class, 'index'])->middleware('backoffice:orders.view');
     Route::get('/couriers/{courier}', [DeliveryController::class, 'showCourier'])->whereNumber('courier')->middleware('backoffice:orders.view');
     Route::middleware('backoffice:deliveries.manage')->group(function () {
         Route::post('/deliveries/{order}/assign', [DeliveryController::class, 'assign'])->whereNumber('order');
@@ -113,9 +115,15 @@ Route::middleware(['auth:sanctum', 'backoffice'])->group(function () {
         Route::post('/deliveries/{order}/deliver', [DeliveryController::class, 'deliver'])->whereNumber('order')->middleware('throttle:20,1,bo-deliver');
         Route::post('/deliveries/{order}/fail', [DeliveryController::class, 'fail'])->whereNumber('order');
         Route::post('/couriers', [DeliveryController::class, 'storeCourier']);
+        Route::post('/delivery-methods', [\App\Http\Controllers\DeliveryMethodController::class, 'store']);
+        Route::patch('/delivery-methods/{method}', [\App\Http\Controllers\DeliveryMethodController::class, 'update'])->whereNumber('method');
+        Route::delete('/delivery-methods/{method}', [\App\Http\Controllers\DeliveryMethodController::class, 'destroy'])->whereNumber('method');
+        Route::post('/delivery-methods/{method}/logo', [\App\Http\Controllers\DeliveryMethodController::class, 'logo'])->whereNumber('method')->middleware('throttle:20,1,bo-delivery-logo');
         Route::patch('/couriers/{courier}', [DeliveryController::class, 'updateCourier'])->whereNumber('courier');
         Route::delete('/couriers/{courier}', [DeliveryController::class, 'destroyCourier'])->whereNumber('courier');
         Route::post('/couriers/{courier}/settle', [DeliveryController::class, 'settleCourier'])->whereNumber('courier');
+        Route::post('/couriers/{courier}/access', [DeliveryController::class, 'createAccess'])->whereNumber('courier')->middleware('throttle:20,1,bo-courier-access');
+        Route::delete('/couriers/{courier}/access', [DeliveryController::class, 'revokeAccess'])->whereNumber('courier');
     });
     Route::get('/reservations', [OrderController::class, 'reservations'])->middleware('backoffice:reservations.view');
     Route::patch('/reservations/{order}/status', [OrderController::class, 'updateStatus'])->middleware('backoffice:reservations.manage');
@@ -189,6 +197,11 @@ Route::middleware(['auth:sanctum', 'backoffice'])->group(function () {
     Route::middleware('backoffice:contents.manage')->group(function () {
         Route::get('/texts', [\App\Http\Controllers\Backoffice\SiteTextController::class, 'show']);
         Route::patch('/texts', [\App\Http\Controllers\Backoffice\SiteTextController::class, 'update']);
+        // Descriptions des médicaments (toutes les fiches d'un même médicament).
+        Route::get('/product-descriptions', [\App\Http\Controllers\Backoffice\ProductDescriptionController::class, 'index']);
+        Route::patch('/product-descriptions', [\App\Http\Controllers\Backoffice\ProductDescriptionController::class, 'update']);
+        Route::post('/product-descriptions/{product}/image', [\App\Http\Controllers\Backoffice\ProductDescriptionController::class, 'storeImage'])->whereNumber('product')->middleware('throttle:30,1');
+        Route::delete('/product-descriptions/{product}/image', [\App\Http\Controllers\Backoffice\ProductDescriptionController::class, 'destroyImage'])->whereNumber('product');
     });
 
     Route::middleware('backoffice:settings.manage')->group(function () {
@@ -270,6 +283,7 @@ Route::middleware(['auth:sanctum', 'backoffice'])->group(function () {
         // Livraisons de l'officine.
         Route::middleware('officine:officine.orders.view')->group(function () {
             Route::get('/deliveries', [Officine\DeliveryController::class, 'index']);
+            Route::get('/deliveries/{order}', [Officine\DeliveryController::class, 'show'])->whereNumber('order');
             Route::get('/couriers', [Officine\DeliveryController::class, 'couriers']);
             Route::get('/couriers/{courier}', [Officine\DeliveryController::class, 'showCourier'])->whereNumber('courier');
         });
@@ -282,6 +296,8 @@ Route::middleware(['auth:sanctum', 'backoffice'])->group(function () {
             Route::patch('/couriers/{courier}', [Officine\DeliveryController::class, 'updateCourier'])->whereNumber('courier');
             Route::delete('/couriers/{courier}', [Officine\DeliveryController::class, 'destroyCourier'])->whereNumber('courier');
             Route::post('/couriers/{courier}/settle', [Officine\DeliveryController::class, 'settleCourier'])->whereNumber('courier');
+            Route::post('/couriers/{courier}/access', [Officine\DeliveryController::class, 'createAccess'])->whereNumber('courier')->middleware('throttle:20,1,bo-courier-access');
+            Route::delete('/couriers/{courier}/access', [Officine\DeliveryController::class, 'revokeAccess'])->whereNumber('courier');
         });
 
         Route::middleware('officine:officine.staff.manage')->group(function () {

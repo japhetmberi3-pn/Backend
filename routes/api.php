@@ -45,6 +45,9 @@ Route::middleware('throttle:auth')->group(function () {
     Route::post('/auth/forgot-password', [\App\Http\Controllers\PasswordResetController::class, 'forgot'])->middleware('throttle:5,1');
     Route::post('/auth/reset-password', [\App\Http\Controllers\PasswordResetController::class, 'reset'])->middleware('throttle:10,1');
 
+    // Espace livreur : lien personnel + code PIN (le compteur d'erreurs bloque aussi l'accès).
+    Route::post('/courier/login', [\App\Http\Controllers\CourierAppController::class, 'login'])->middleware('throttle:10,1,courier-login');
+
     Route::get('/auth/google', [GoogleAuthController::class, 'redirect']);
     Route::get('/auth/google/callback', [GoogleAuthController::class, 'callback']);
 
@@ -70,6 +73,7 @@ Route::get('/pages/{slug}', [\App\Http\Controllers\PublicContentController::clas
 // Catalogue, pharmacies, itinéraire : publics sur ShopX, réservés aux comptes connectés sur PharmaConnect.
 Route::middleware('pharma.members')->group(function () {
     Route::get('/products/search', [ProductController::class, 'search']);
+    Route::get('/products/suggest', [ProductController::class, 'suggest'])->middleware('throttle:120,1');
     Route::get('/products/browse', [ProductController::class, 'browse'])->middleware('throttle:120,1');
 
     // Pharmacies (liste et fiche).
@@ -286,6 +290,9 @@ Route::middleware(['auth:sanctum', 'last.seen'])->group(function () {
         '/payment-methods',
         [PaymentMethodController::class, 'available']
     );
+
+    // Services de livraison proposés à la commande (nom, logo, délai, prix).
+    Route::get('/delivery-methods', [\App\Http\Controllers\DeliveryMethodController::class, 'available']);
 
     Route::post(
         '/orders',
@@ -507,6 +514,7 @@ Route::middleware(['auth:sanctum', 'last.seen'])->group(function () {
     // Livraisons à domicile et transporteurs de ma pharmacie.
     Route::controller(\App\Http\Controllers\ShopDeliveryController::class)->prefix('shop')->group(function () {
         Route::get('/deliveries', 'index');
+        Route::get('/deliveries/{order}', 'show')->whereNumber('order');
         Route::post('/deliveries/{order}/assign', 'assign')->whereNumber('order');
         Route::post('/deliveries/{order}/depart', 'depart')->whereNumber('order');
         Route::post('/deliveries/{order}/deliver', 'deliver')->whereNumber('order')->middleware('throttle:20,1,shop-deliver');
@@ -517,6 +525,8 @@ Route::middleware(['auth:sanctum', 'last.seen'])->group(function () {
         Route::patch('/couriers/{courier}', 'updateCourier')->whereNumber('courier');
         Route::delete('/couriers/{courier}', 'destroyCourier')->whereNumber('courier');
         Route::post('/couriers/{courier}/settle', 'settleCourier')->whereNumber('courier');
+        Route::post('/couriers/{courier}/access', 'createAccess')->whereNumber('courier')->middleware('throttle:20,1,shop-courier-access');
+        Route::delete('/couriers/{courier}/access', 'revokeAccess')->whereNumber('courier');
     });
 
     // Caisse et vente au comptoir de ma pharmacie (§10).
@@ -569,6 +579,17 @@ Route::middleware(['auth:sanctum', 'last.seen'])->group(function () {
 | UTILISATEUR CONNECTÉ
 |--------------------------------------------------------------------------
 */
+
+// Espace livreur connecté (en-tête X-Courier-Token, vérifié par CourierAppController).
+Route::prefix('courier')->controller(\App\Http\Controllers\CourierAppController::class)->middleware('throttle:60,1,courier')->group(function () {
+    Route::get('/me', 'me');
+    Route::post('/push', 'subscribePush');
+    Route::delete('/push', 'unsubscribePush');
+    Route::post('/logout', 'logout');
+    Route::post('/deliveries/{order}/depart', 'depart')->whereNumber('order');
+    Route::post('/deliveries/{order}/deliver', 'deliver')->whereNumber('order')->middleware('throttle:10,1,courier-deliver');
+    Route::post('/deliveries/{order}/fail', 'fail')->whereNumber('order');
+});
 
 Route::middleware('auth:sanctum')->get('/user', function (Request $request) {
 

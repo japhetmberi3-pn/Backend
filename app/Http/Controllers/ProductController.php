@@ -256,6 +256,14 @@ public function index(Request $request)
         ]);
     }
 
+    /** « Vouliez-vous dire… ? » : noms et molécules proches de la saisie (fautes de frappe). */
+    public function suggest(Request $request)
+    {
+        $q = self::text($request->query('q'));
+
+        return response()->json(['suggestions' => mb_strlen($q) > 100 ? [] : \App\Services\SpellingSuggestions::for($q)]);
+    }
+
     public function search(Request $request)
     {
         $query = self::text($request->query('q'));

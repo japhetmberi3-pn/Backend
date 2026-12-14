@@ -25,6 +25,7 @@ class NotificationPreferences
         'new_order' => 'orders',
         'order_status' => 'orders',
         'delivery' => 'orders',
+        'delivery_update' => 'orders',
         'product_purchased' => 'orders',
         'message_received' => 'messages',
         'stock_report' => 'stock',

@@ -58,6 +58,27 @@ class DeliveryController extends Controller
         ]);
     }
 
+    /** Une livraison, avec ses articles et les pharmacies : sert au bon de livraison imprimable. */
+    public function show(Request $request): JsonResponse
+    {
+        $o = $this->find($request)->load(['items.product', 'user', 'courier']);
+        $row = Deliveries::rows(collect([$o]))[0];
+        $scope = $this->scope($request);
+        $shops = \App\Models\Shop::whereIn('id', collect($row['pharmacies'])->pluck('id'))->get()->keyBy('id');
+        $details = new class { use \App\Http\Controllers\Backoffice\Concerns\ShopDetails { details as public; } };
+
+        return response()->json([
+            ...$row,
+            'courier' => $o->courier?->only(['id', 'name', 'phone', 'vehicle', 'plate_number', 'kind']),
+            'pharmacies' => collect($row['pharmacies'])->map(fn ($p) => $p + collect($details->details($shops[$p['id']]->description ?? null))->only(['address', 'phone'])->all())->all(),
+            'items' => $o->items
+                ->filter(fn ($i) => $scope === null || (int) $i->product?->shop_id === $scope)
+                ->map(fn ($i) => ['name' => $i->product?->name ?? 'Article', 'quantity' => (int) $i->quantity, 'price' => (int) round((float) $i->price)])->values(),
+            'tracking_number' => $o->tracking_number,
+            'created_at' => $o->created_at,
+        ]);
+    }
+
     public function assign(Request $request): JsonResponse
     {
         $o = $this->find($request);
@@ -157,6 +178,39 @@ class DeliveryController extends Controller
         return response()->json(['message' => "{$c->name} a remis " . number_format($total, 0, ',', ' ') . " FCFA ({$orders->count()} livraison" . ($orders->count() > 1 ? 's' : '') . ').', 'total' => $total]);
     }
 
+    /**
+     * Espace livreur : crée (ou remplace) son lien personnel et son code PIN.
+     * L'ancien lien et le téléphone déjà connecté cessent aussitôt de fonctionner.
+     * Le lien et le PIN ne sont montrés qu'une fois.
+     */
+    public function createAccess(Request $request): JsonResponse
+    {
+        $courier = $this->ownCourier($request);
+        abort_unless($courier->active, 422, 'Réactivez d’abord ce transporteur.');
+        $data = $request->validate(['pin' => ['nullable', 'regex:/^\d{4,6}$/']]);
+        $link = \Illuminate\Support\Str::random(48);
+        $pin = $data['pin'] ?? str_pad((string) random_int(0, 9999), 4, '0', STR_PAD_LEFT);
+        $courier->forceFill([
+            'access_hash' => hash('sha256', $link), 'pin_hash' => \Illuminate\Support\Facades\Hash::make($pin), 'pin_failures' => 0,
+            'session_hash' => null, 'session_expires_at' => null, 'access_created_at' => now(),
+        ])->save();
+        $url = rtrim((string) config('pharma.frontend_url'), '/') . '/livreur?c=' . $link;
+
+        return response()->json([
+            'message' => "Accès créé pour {$courier->name}.",
+            'url' => $url, 'pin' => $pin,
+        ]);
+    }
+
+    /** Coupe l'accès du livreur à son espace (lien, PIN et téléphone connecté). */
+    public function revokeAccess(Request $request): JsonResponse
+    {
+        $courier = $this->ownCourier($request);
+        $courier->forceFill(['access_hash' => null, 'pin_hash' => null, 'pin_failures' => 0, 'session_hash' => null, 'session_expires_at' => null])->save();
+
+        return response()->json(['message' => "{$courier->name} n’a plus accès à son espace livreur."]);
+    }
+
     private function ownCourier(Request $request): Courier
     {
         $courier = Courier::findOrFail((int) $request->route('courier'));
@@ -170,6 +224,9 @@ class DeliveryController extends Controller
         return [
             ...$c->only(['id', 'kind', 'name', 'contact_name', 'phone', 'vehicle', 'plate_number', 'id_number', 'zone', 'fee_per_delivery', 'notes', 'active', 'shop_id']),
             'own' => $shop === null ? $c->shop_id === null : $c->shop_id === $shop, // modifiable ici
+            'has_access' => $c->access_hash !== null,
+            'access_blocked' => $c->access_hash !== null && $c->pin_failures >= Courier::MAX_PIN_FAILURES,
+            'last_seen_at' => $c->last_seen_at,
             'ongoing' => $s['ongoing'] ?? 0, 'delivered' => $s['delivered'] ?? 0, 'failed' => $s['failed'] ?? 0,
             'delivered_month' => $s['delivered_month'] ?? 0,
             'cash_to_remit' => $s['cash_to_remit'] ?? 0, 'cash_count' => $s['cash_count'] ?? 0,

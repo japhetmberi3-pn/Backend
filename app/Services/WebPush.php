@@ -54,7 +54,7 @@ class WebPush
     }
 
     /** Envoi à un appareil. Renvoie vrai si le service push l'a accepté. */
-    public static function send(PushSubscription|\App\Models\Backoffice\StaffPushSubscription $sub, array $message): bool
+    public static function send(PushSubscription|\App\Models\Backoffice\StaffPushSubscription|\App\Models\CourierPushSubscription $sub, array $message): bool
     {
         try {
             $payload = json_encode([

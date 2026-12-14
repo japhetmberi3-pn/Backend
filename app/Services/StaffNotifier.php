@@ -23,14 +23,15 @@ class StaffNotifier
         'stock' => ['Stock', 'Ruptures et stocks faibles de l’officine.', 'pharmacy'],
         'cash' => ['Caisse', 'Écart constaté à la fermeture de caisse.', 'pharmacy'],
         'subscriptions' => ['Abonnements', 'Abonnements arrivant à échéance.', 'platform'],
+        'deliveries' => ['Livraisons', 'Nouvelles livraisons à organiser, remises et livraisons manquées.', 'platform'],
     ];
 
     /** Membres de l'équipe PharmaConnect qui ont cette permission. */
-    public static function toPlatform(string $permission, string $category, string $title, string $message, string $url): void
+    public static function toPlatform(string $permission, string $category, string $title, string $message, string $url, ?int $exceptStaffId = null): void
     {
-        self::safely(function () use ($permission, $category, $title, $message, $url) {
+        self::safely(function () use ($permission, $category, $title, $message, $url, $exceptStaffId) {
             $staff = StaffUser::where('active', true)->with('role')->get()
-                ->filter(fn (StaffUser $s) => $s->isPlatform() && $s->hasPermission($permission));
+                ->filter(fn (StaffUser $s) => $s->id !== $exceptStaffId && $s->isPlatform() && $s->hasPermission($permission));
             self::deliver($staff, $category, $title, $message, $url);
         });
     }

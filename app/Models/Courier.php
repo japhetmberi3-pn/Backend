@@ -13,5 +13,11 @@ class Courier extends Model
 
     protected $fillable = ['shop_id', 'kind', 'name', 'contact_name', 'phone', 'vehicle', 'plate_number', 'id_number', 'zone', 'fee_per_delivery', 'notes', 'active'];
 
-    protected $casts = ['active' => 'boolean', 'fee_per_delivery' => 'integer'];
+    protected $casts = ['active' => 'boolean', 'fee_per_delivery' => 'integer', 'session_expires_at' => 'datetime', 'access_created_at' => 'datetime', 'last_seen_at' => 'datetime'];
+
+    /** Jamais renvoyés au navigateur. */
+    protected $hidden = ['access_hash', 'pin_hash', 'session_hash', 'pin_failures', 'session_expires_at'];
+
+    /** Nombre d'erreurs de PIN avant blocage de l'accès (il faut alors un nouveau lien). */
+    public const MAX_PIN_FAILURES = 5;
 }

@@ -108,7 +108,8 @@ class Order extends Model
             if ($order->order_type === 'delivery' && $order->delivery_status === null && \Illuminate\Support\Facades\Schema::connection($order->getConnection()->getName())->hasColumn('orders', 'delivery_status')) {
                 $order->delivery_status = 'to_assign';
                 $order->delivery_code = str_pad((string) random_int(0, 9999), 4, '0', STR_PAD_LEFT);
-                $order->delivery_fee = (int) rescue(fn () => \App\Services\Settings::get('delivery_fee', 0), 0, false);
+                // Frais : ceux du service de livraison choisi, sinon le tarif des Paramètres.
+                $order->delivery_fee ??= (int) rescue(fn () => \App\Services\Settings::get('delivery_fee', 0), 0, false);
             }
         });
 

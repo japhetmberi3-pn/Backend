@@ -15,6 +15,8 @@ class SendPushForNotification
     private const TITLES = [
         'new_order' => 'Nouvelle commande',
         'order_status' => 'Votre commande',
+        'delivery' => 'Votre livraison',
+        'delivery_update' => 'Livraison',
         'product_purchased' => 'Commande enregistrée',
         'message_received' => 'Nouveau message',
         'stock_report' => 'État du stock',

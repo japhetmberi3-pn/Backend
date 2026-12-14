@@ -119,7 +119,7 @@ class StaffNotificationTest extends PharmaTestCase
 
         // Catégories selon le profil : équipe (pas de stock ni caisse) ; officine (pas d'abonnements).
         $keys = collect($this->getJson('/api/backoffice/me/notifications/preferences', $h)->assertOk()->json('categories'))->pluck('key')->all();
-        $this->assertSame(['support', 'subscriptions'], $keys);
+        $this->assertSame(['support', 'subscriptions', 'deliveries'], $keys);
         $tit = $this->member('titulaire', $this->seller()->shop->id);
         $th = $this->login($tit);
         $this->assertSame(['support', 'orders', 'stock', 'cash'], collect($this->getJson('/api/backoffice/me/notifications/preferences', $th)->json('categories'))->pluck('key')->all());
