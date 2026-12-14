@@ -81,9 +81,17 @@ class OrderController extends Controller
             ], 403);
         }
 
-        return response()->json(
-            $order->load($this->relationsFor($request->user()))
-        );
+        $order->load($this->relationsFor($request->user()));
+
+        // Livraison : le client voit son code de remise et son livreur (nom, téléphone).
+        if ($order->user_id === $request->user()->id && $order->order_type === 'delivery') {
+            $order->makeVisible('delivery_code');
+            $order->setAttribute('courier', $order->courier_id
+                ? \App\Models\Courier::query()->select(['id', 'name', 'phone', 'vehicle'])->find($order->courier_id)
+                : null);
+        }
+
+        return response()->json($order);
     }
 
     /**
@@ -254,6 +262,11 @@ class OrderController extends Controller
                     $seller = $items->first()->product?->user;
                     if ($seller && in_array($seller->role, ['vendeur', 'seller'], true)) {
                         $seller->notify(new \App\Notifications\NewOrderNotification($order, $items->count(), $order->user?->name ?? 'un client'));
+                        // Équipe de l'officine dans le back-office (PharmaConnect).
+                        $shopId = \App\Support\AppContext::isPharma() ? $seller->shop?->id : null;
+                        if ($shopId) {
+                            \App\Services\StaffNotifier::toPharmacy($shopId, 'officine.orders.view', 'orders', "Nouvelle commande #{$order->id}", ($order->user?->name ?? 'Un client') . ' · ' . $items->count() . ' produit' . ($items->count() > 1 ? 's' : ''), "/admin/officine/{$shopId}/orders");
+                        }
                     }
                 });
         }, report: true);
@@ -633,6 +646,7 @@ class OrderController extends Controller
             // =========================================================
             $this->sendOrderEmails($order);
             $this->notifySellers($order);
+            rescue(fn () => UserHistoryController::orderPlaced($order), report: true);
 
             // =========================================================
             // RÉPONSE

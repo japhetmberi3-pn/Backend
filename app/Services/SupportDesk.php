@@ -27,6 +27,8 @@ class SupportDesk
         ]);
         SupportMessage::create(['ticket_id' => $ticket->id, 'author_type' => 'requester', 'author_name' => $requester['requester_name'], 'body' => $data['message']]);
 
+        StaffNotifier::toPlatform('support.manage', 'support', "Nouvelle demande {$ticket->reference}", "{$requester['requester_name']} : {$ticket->subject}", '/admin/support?ticket=' . $ticket->id);
+
         return $ticket;
     }
 
@@ -36,6 +38,13 @@ class SupportDesk
         abort_if($ticket->status === 'closed', 422, 'Ce ticket est fermé : ouvrez une nouvelle demande.');
         SupportMessage::create(['ticket_id' => $ticket->id, 'author_type' => 'requester', 'author_name' => $author, 'body' => $body]);
         $ticket->update(['status' => in_array($ticket->status, ['resolved', 'waiting'], true) ? 'open' : $ticket->status, 'last_message_at' => now(), 'resolved_at' => null]);
+
+        // Le responsable du ticket s'il y en a un, sinon toute l'équipe d'assistance.
+        $title = "Réponse sur {$ticket->reference}";
+        $text = "{$author} : " . \Illuminate\Support\Str::limit($body, 140);
+        $ticket->assigned_to
+            ? StaffNotifier::toStaff((int) $ticket->assigned_to, 'support', $title, $text, '/admin/support?ticket=' . $ticket->id)
+            : StaffNotifier::toPlatform('support.manage', 'support', $title, $text, '/admin/support?ticket=' . $ticket->id);
     }
 
     /** Vue du demandeur (sans notes internes). */

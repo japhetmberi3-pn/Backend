@@ -135,10 +135,22 @@ class MessageController extends Controller
          */
         $validated = $request->validate([
             'message' => [
-                'required',
+                'required_without:attachment',
+                'nullable',
                 'string',
                 'max:5000'
             ],
+            'attachment' => [
+                'nullable',
+                'file',
+                'mimes:' . Message::ATTACHMENT_MIMES,
+                'max:' . Message::ATTACHMENT_MAX_KB,
+            ],
+        ], [
+            'message.required_without' => 'Écrivez un message ou joignez un fichier.',
+            'attachment.mimes' => 'Ce type de fichier n’est pas accepté (photos, PDF, Word, Excel ou texte).',
+            'attachment.max' => 'Le fichier dépasse 10 Mo.',
+            'attachment.uploaded' => 'Le fichier n’a pas pu être envoyé (10 Mo maximum).',
         ]);
 
         /*
@@ -165,6 +177,27 @@ class MessageController extends Controller
         /*
          * Créer le nouveau message.
          */
+        $file = $request->file('attachment');
+        $attachment = [];
+        // Une « image » doit vraiment en être une (un script renommé en .jpg est refusé).
+        if ($file && (str_starts_with((string) $file->getMimeType(), 'image/') || in_array(strtolower($file->getClientOriginalExtension()), ['jpg', 'jpeg', 'png', 'webp', 'gif'], true))
+            && @getimagesize($file->getRealPath()) === false) {
+            throw \Illuminate\Validation\ValidationException::withMessages(['attachment' => 'Cette image est illisible ou n’en est pas une.']);
+        }
+        if ($file) {
+            // Fichier privé (hors du dossier public), nom aléatoire ; le type vient du contenu.
+            $attachment = [
+                'attachment_path' => $file->store(\App\Support\AppContext::storageDir('message-attachments'), 'local'),
+                'attachment_name' => \Illuminate\Support\Str::limit(
+                    preg_replace('/[\x00-\x1F\x7F\/\\\\"]+/u', '_', $file->getClientOriginalName()) ?: 'fichier',
+                    150,
+                    ''
+                ),
+                'attachment_mime' => $file->getMimeType(),
+                'attachment_size' => $file->getSize(),
+            ];
+        }
+
         $message = Message::create([
             'conversation_id' =>
                 $conversation->id,
@@ -173,8 +206,8 @@ class MessageController extends Controller
                 $userId,
 
             'message' =>
-                $validated['message'],
-        ]);
+                trim((string) ($validated['message'] ?? '')),
+        ] + $attachment);
 
         /*
          * Le nouveau message fait réapparaître
@@ -234,9 +267,11 @@ class MessageController extends Controller
         );
 
         // Notification sur l'appareil du destinataire (comme un SMS reçu).
-        \App\Services\WebPush::toUser($otherUser, [
+        if (\App\Services\NotificationPreferences::allowsPush($otherUser, 'messages')) \App\Services\WebPush::toUser($otherUser, [
             'title' => $request->user()->name,
-            'body' => \Illuminate\Support\Str::limit($message->message, 140),
+            'body' => $message->message !== ''
+                ? \Illuminate\Support\Str::limit($message->message, 140)
+                : ($message->attachment['is_image'] ?? false ? '📷 Photo' : '📎 ' . $message->attachment_name),
             'url' => '/messages?to=' . $request->user()->id,
             'tag' => 'message-' . $conversation->id,
         ]);
@@ -375,6 +410,36 @@ class MessageController extends Controller
     /**
      * Supprimer un message.
      */
+    /**
+     * Télécharger / afficher la pièce jointe d'un message (participants seulement).
+     */
+    public function attachment(Request $request, Message $message)
+    {
+        $conversation = $message->conversation;
+        if (! $conversation || ! $this->isParticipant($conversation, $request->user()->id) || ! $message->attachment_path) {
+            return response()->json(['message' => 'Fichier introuvable.'], 404);
+        }
+
+        $disk = \Illuminate\Support\Facades\Storage::disk('local');
+        if (! $disk->exists($message->attachment_path)) {
+            return response()->json(['message' => 'Fichier introuvable.'], 404);
+        }
+
+        $inline = in_array($message->attachment_mime, [...Message::INLINE_IMAGES, 'application/pdf'], true);
+
+        return $disk->response(
+            $message->attachment_path,
+            $message->attachment_name,
+            [
+                'Content-Type' => $message->attachment_mime ?: 'application/octet-stream',
+                'X-Content-Type-Options' => 'nosniff',
+                'Content-Security-Policy' => "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; sandbox",
+                'Cache-Control' => 'private, max-age=3600',
+            ],
+            $inline ? 'inline' : 'attachment'
+        );
+    }
+
     public function destroy(
         Request $request,
         Message $message

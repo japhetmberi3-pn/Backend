@@ -19,15 +19,17 @@ class StaffUser extends Authenticatable
 
     protected $connection = 'backoffice';
 
-    protected $fillable = ['name', 'email', 'password', 'role_id', 'active', 'deactivation_reason', 'last_login_at', 'last_login_ip', 'password_changed_at'];
+    protected $fillable = ['name', 'email', 'password', 'role_id', 'active', 'deactivation_reason', 'last_login_at', 'last_login_ip', 'password_changed_at', 'notification_preferences'];
 
-    protected $hidden = ['password', 'remember_token'];
+    protected $hidden = ['password', 'remember_token', 'two_factor_secret', 'two_factor_recovery_codes'];
 
     protected $casts = [
+        'notification_preferences' => 'array',
         'password' => 'hashed',
         'active' => 'boolean',
         'last_login_at' => 'datetime',
         'password_changed_at' => 'datetime',
+        'two_factor_confirmed_at' => 'datetime',
     ];
 
     public function role(): BelongsTo
@@ -77,9 +79,18 @@ class StaffUser extends Authenticatable
         if ($this->isSuperAdmin()) {
             return $all()->all();
         }
-        $own = $this->membership($shopId)?->role?->permissions->where('scope', Role::PHARMACY)->pluck('slug') ?? collect();
+        $membership = $this->membership($shopId);
+        // Le titulaire dirige sa pharmacie : il voit et surveille tout, y compris les modules ajoutés plus tard.
+        if ($membership?->role?->slug === Role::TITULAIRE) {
+            return $all()->all();
+        }
+        $own = $membership?->role?->permissions->where('scope', Role::PHARMACY)->pluck('slug') ?? collect();
         if ($this->isPlatform() && $this->hasPermission('pharmacies.view')) {
             $own = $own->merge($all()->filter(fn ($p) => $p === 'officine.dashboard' || str_ends_with($p, '.view')));
+        }
+        // Module « Stocks » : l'équipe PharmaConnect ajoute des médicaments, réapprovisionne, corrige et retire les lots de toutes les pharmacies.
+        if ($this->isPlatform() && $this->hasPermission('stock.manage')) {
+            $own = $own->merge(['officine.dashboard', 'officine.products.view', 'officine.products.manage', 'officine.stock.view', 'officine.stock.manage']);
         }
         // Comptabilité consolidée MUZAYA : consultation des comptes et de la caisse de chaque officine.
         if ($this->isPlatform() && $this->hasPermission('accounting.view')) {
@@ -114,6 +125,8 @@ class StaffUser extends Authenticatable
             // Espaces d'officine accessibles (pharmacies actives et visibles côté données).
             'pharmacies' => $this->pharmaciesProfile(),
             'last_login_at' => $this->last_login_at,
+            'two_factor' => \App\Services\StaffTwoFactor::enabled($this),
+            'two_factor_setup_required' => \App\Services\StaffTwoFactor::mustSetUp($this),
         ];
     }
 

@@ -23,7 +23,11 @@ class RoleController extends Controller
                 ...$r->only(['id', 'slug', 'scope', 'name', 'description', 'is_system']),
                 // Équipe MUZAYA : comptes ; officine : rattachements aux pharmacies.
                 'staff_count' => $r->scope === Role::PHARMACY ? \App\Models\Backoffice\StaffPharmacy::where('role_id', $r->id)->count() : $r->staff_count,
-                'permissions' => $r->slug === Role::SUPER_ADMIN ? Permission::where('scope', Role::PLATFORM)->pluck('slug') : $r->permissions->pluck('slug'),
+                'permissions' => match ($r->slug) {
+                    Role::SUPER_ADMIN => Permission::where('scope', Role::PLATFORM)->pluck('slug'),
+                    Role::TITULAIRE => Permission::where('scope', Role::PHARMACY)->pluck('slug'),
+                    default => $r->permissions->pluck('slug'),
+                },
             ]),
             'permissions' => Permission::where('scope', Role::PLATFORM)->orderBy('id')->get(['slug', 'label', 'group'])->groupBy('group'),
             'pharmacy_permissions' => Permission::where('scope', Role::PHARMACY)->orderBy('id')->get(['slug', 'label', 'group'])->groupBy('group'),
@@ -55,6 +59,7 @@ class RoleController extends Controller
     public function update(Request $request, Role $role): JsonResponse
     {
         abort_if($role->slug === Role::SUPER_ADMIN, 422, 'Le super administrateur a toujours toutes les permissions.');
+        abort_if($role->slug === Role::TITULAIRE, 422, 'Le pharmacien titulaire a toujours toutes les permissions de sa pharmacie.');
 
         $data = $request->validate([
             'name' => ['sometimes', 'required', 'string', 'max:100'],

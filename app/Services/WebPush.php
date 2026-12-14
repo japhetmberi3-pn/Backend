@@ -54,7 +54,7 @@ class WebPush
     }
 
     /** Envoi à un appareil. Renvoie vrai si le service push l'a accepté. */
-    public static function send(PushSubscription $sub, array $message): bool
+    public static function send(PushSubscription|\App\Models\Backoffice\StaffPushSubscription $sub, array $message): bool
     {
         try {
             $payload = json_encode([
@@ -90,9 +90,9 @@ class WebPush
     }
 
     /** Seulement une page du site (jamais une autre adresse). */
-    public static function safeUrl(string $url): string
+    public static function safeUrl(mixed $url): string
     {
-        return preg_match('~^/(?![/\\\\])[^\s]*$~', $url) ? $url : '/notifications';
+        return is_string($url) && preg_match('~^/(?![/\\\\])[^\s]*$~', $url) ? $url : '/notifications';
     }
 
     /* ---------- Chiffrement RFC 8291 ---------- */

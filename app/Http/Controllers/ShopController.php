@@ -26,6 +26,9 @@ class ShopController extends Controller
             ->latest()
             ->get();
 
+        $duty = \App\Models\DutyShift::onDutyShopIds();
+        $shops->each(fn (Shop $s) => $s->setAttribute('on_duty', in_array($s->id, $duty, true)));
+
         if (isset($near['lat'], $near['lng'])) {
             $shops = $shops
                 ->each(fn (Shop $s) => $s->setAttribute('distance_km', $s->distanceTo((float) $near['lat'], (float) $near['lng'])))
@@ -117,6 +120,9 @@ class ShopController extends Controller
         abort_unless(Shop::publiclyVisible()->whereKey($shop->id)->exists(), 404);
 
         $shop->load(['products' => fn ($q) => $q->publiclyVisible()]);
+        $next = \App\Models\DutyShift::visible()->where('shop_id', $shop->id)->where('ends_at', '>', now())->orderBy('starts_at')->first();
+        $shop->setAttribute('on_duty', (bool) $next?->starts_at->lte(now()));
+        $shop->setAttribute('next_duty', $next ? ['starts_at' => $next->starts_at->toIso8601String(), 'ends_at' => $next->ends_at->toIso8601String(), 'note' => $next->note] : null);
 
         return response()->json($shop);
     }

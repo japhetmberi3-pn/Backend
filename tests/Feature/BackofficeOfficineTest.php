@@ -259,10 +259,14 @@ class BackofficeOfficineTest extends PharmaTestCase
         $roles = Role::where('scope', 'pharmacy')->pluck('id', 'slug');
         $team = "/api/backoffice/officine/{$a->id}/team";
 
-        $memberId = $this->postJson($team, ['name' => 'Awa', 'email' => 'awa@officine.test', 'role_id' => $roles['caissier'], 'password' => 'Caisse12345'], $h)->assertCreated()->json('member.id');
-        $this->postJson($team, ['name' => 'X', 'email' => 'x@officine.test', 'role_id' => $roles['titulaire'], 'password' => 'Titulaire123'], $h)->assertForbidden();
+        // Le titulaire n'enregistre pas de compte : c'est l'administration (module Personnel).
+        $this->postJson($team, ['name' => 'Awa', 'email' => 'awa@officine.test', 'role_id' => $roles['caissier'], 'password' => 'Caisse12345'], $h)->assertForbidden();
+        $admin = $this->as($this->platform('super_admin'));
+        $memberId = $this->postJson($team, ['name' => 'Awa', 'email' => 'awa@officine.test', 'role_id' => $roles['caissier'], 'password' => 'Caisse12345'], $admin)->assertCreated()->json('member.id');
         // Un rôle MUZAYA ne peut pas être donné dans une officine.
-        $this->postJson($team, ['name' => 'Y', 'email' => 'y@officine.test', 'role_id' => Role::where('slug', 'super_admin')->value('id'), 'password' => 'SuperAdmin123'], $h)->assertUnprocessable();
+        $this->postJson($team, ['name' => 'Y', 'email' => 'y@officine.test', 'role_id' => Role::where('slug', 'super_admin')->value('id'), 'password' => 'SuperAdmin123'], $admin)->assertUnprocessable();
+        $h = $this->as($titulaire);
+        $this->patchJson("{$team}/{$memberId}", ['role_id' => $roles['gestionnaire'], 'reason' => 'Promotion'], $h)->assertForbidden();
         $this->patchJson("{$team}/{$memberId}", ['active' => false, 'reason' => 'Fin de contrat'], $h)->assertOk();
         $own = StaffPharmacy::where('staff_user_id', $titulaire->id)->value('id');
         $this->patchJson("{$team}/{$own}", ['active' => false, 'reason' => 'test'], $h)->assertUnprocessable();
@@ -273,8 +277,8 @@ class BackofficeOfficineTest extends PharmaTestCase
         $token = $this->postJson('/api/backoffice/login', ['email' => 'awa@officine.test', 'password' => 'Caisse12345'], $this->backofficeHeaders())->json('token');
         $this->getJson("/api/backoffice/officine/{$a->id}/orders", $this->backofficeHeaders($token))->assertForbidden();
 
-        // Un même compte, plusieurs pharmacies : rattaché à B par son titulaire.
-        $hb = $this->as($this->member($b, 'titulaire'));
+        // Un même compte, plusieurs pharmacies : rattaché à B par l'administration.
+        $hb = $this->as($this->platform('super_admin'));
         $this->postJson("/api/backoffice/officine/{$b->id}/team", ['name' => 'Awa', 'email' => 'AWA@officine.test', 'role_id' => $roles['gestionnaire']], $hb)->assertCreated()->assertJsonPath('message', 'Compte existant rattaché à la pharmacie.');
         $this->assertSame(1, StaffUser::where('email', 'awa@officine.test')->count());
         $this->assertSame([$b->id], collect($awa->fresh()->pharmaciesProfile())->pluck('id')->all()); // A désactivé
@@ -290,9 +294,10 @@ class BackofficeOfficineTest extends PharmaTestCase
         $this->patchJson("/api/backoffice/pharmacies/{$a->id}/location", ['latitude' => 48.8, 'longitude' => 2.3], $h)->assertUnprocessable();
         $this->patchJson("/api/backoffice/pharmacies/{$a->id}/location", ['latitude' => -4.27, 'longitude' => 15.28], $h)->assertOk()->assertJsonPath('pharmacy.latitude', -4.27);
 
-        // Le titulaire ne figure pas parmi les administrateurs MUZAYA.
+        // Personnel : le titulaire figure parmi les employés d'officine, pas dans l'équipe MUZAYA.
         $super = $this->as($this->platform('super_admin'));
-        $this->assertNotContains('mbemba@officine.test', collect($this->getJson('/api/backoffice/administrators', $super)->json())->pluck('email')->all());
+        $this->assertNotContains('mbemba@officine.test', collect($this->getJson('/api/backoffice/administrators?type=platform', $super)->json())->pluck('email')->all());
+        $this->assertContains('mbemba@officine.test', collect($this->getJson('/api/backoffice/administrators?type=pharmacy', $super)->json())->pluck('email')->all());
         // Un rôle MUZAYA ne reçoit pas de permission d'officine.
         $this->postJson('/api/backoffice/roles', ['name' => 'Mélange', 'permissions' => ['users.view', 'officine.stock.manage']], $super)->assertUnprocessable();
         $this->postJson('/api/backoffice/roles', ['name' => 'Stagiaire', 'scope' => 'pharmacy', 'permissions' => ['officine.products.view']], $super)->assertCreated();

@@ -50,6 +50,7 @@ class Settings
         // Commandes
         'reservation_hours' => ['orders', 'Expiration des réservations (heures)', 'int', 48, ['integer', 'min:1', 'max:720'], false, 'Une réservation non confirmée est annulée et son stock libéré après ce délai.'],
         'delivery_enabled' => ['orders', 'Livraison à domicile proposée', 'bool', true, ['boolean'], true, 'Désactivée : seul le retrait en pharmacie est possible.'],
+        'delivery_fee' => ['orders', 'Frais de livraison (FCFA)', 'int', 1000, ['integer', 'min:0', 'max:100000'], true, 'Ajoutés à chaque commande livrée à domicile. 0 : livraison gratuite.'],
         'min_order_amount' => ['orders', 'Montant minimum d’une commande (FCFA)', 'int', 0, ['integer', 'min:0', 'max:10000000'], true, '0 : pas de minimum.'],
         'max_quantity_per_item' => ['orders', 'Quantité maximale par produit', 'int', 20, ['integer', 'min:1', 'max:1000'], true, 'Limite les réservations abusives d’un même médicament.'],
         'order_emails_enabled' => ['orders', 'E-mails de commande', 'bool', true, ['boolean'], false, 'Confirmation envoyée au client et à la pharmacie à chaque commande.'],
@@ -64,6 +65,7 @@ class Settings
         // Sécurité
         'backoffice_session_minutes' => ['security', 'Durée d’une session (minutes)', 'int', null, ['integer', 'min:15', 'max:1440'], false, 'Après ce délai, il faut se reconnecter au back-office.'],
         'backoffice_max_login_attempts' => ['security', 'Tentatives de connexion avant blocage', 'int', null, ['integer', 'min:3', 'max:20'], false, null],
+        'backoffice_two_factor_required' => ['security', 'Double authentification obligatoire pour l’équipe PharmaConnect', 'bool', false, ['boolean'], false, 'Activée : chaque membre de l’équipe (rôle plateforme) doit configurer une application d’authentification avant d’utiliser le back-office.'],
         'backoffice_lockout_minutes' => ['security', 'Durée du blocage (minutes)', 'int', 15, ['integer', 'min:1', 'max:1440'], false, 'Après trop de tentatives échouées.'],
     ];
 

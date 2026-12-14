@@ -38,6 +38,7 @@ class RemindSubscriptions extends Command
                 }
                 $sub->shop?->user?->notify(new SubscriptionNotification('reminder', "Votre abonnement « {$sub->plan->name} » arrive à échéance le {$sub->ends_at->format('d/m/Y')} (" . ($days <= 1 ? 'demain' : "dans {$days} jours") . '). L’équipe PharmaConnect vous contactera pour le renouvellement.'));
                 $sub->update(['last_reminder_days' => $step]);
+                \App\Services\StaffNotifier::toPlatform('subscriptions.manage', 'subscriptions', 'Abonnement à renouveler', ($sub->shop?->name ?? 'Une pharmacie') . " · « {$sub->plan->name} » échoit le {$sub->ends_at->format('d/m/Y')}", '/admin/subscriptions?id=' . $sub->id);
                 $sent++;
             });
 

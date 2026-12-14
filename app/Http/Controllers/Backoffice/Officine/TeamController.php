@@ -16,6 +16,8 @@ use Illuminate\Validation\Rules\Password;
  * Employés de l'officine (§3.3, §4) : création, rôle d'officine, désactivation, nouveau mot de passe.
  * Un compte existant (autre pharmacie) peut être rattaché : un utilisateur, plusieurs pharmacies.
  * Le rôle « titulaire » n'est attribué ou retiré que par l'équipe MUZAYA.
+ * Enregistrer une personne ou changer son rôle est réservé au super administrateur et à
+ * l'administrateur (module Personnel) ; le titulaire voit son équipe, la suspend ou la réactive.
  */
 class TeamController extends OfficineController
 {
@@ -25,12 +27,14 @@ class TeamController extends OfficineController
 
         return response()->json([
             'members' => StaffPharmacy::with(['staff', 'role'])->where('shop_id', $shopId)->get()->map(fn ($m) => $this->row($m))->sortBy('name')->values(),
+            'can_register' => $request->user()->hasPermission('admins.manage'),
             'roles' => Role::where('scope', Role::PHARMACY)->orderBy('id')->get(['id', 'slug', 'name', 'description']),
         ]);
     }
 
     public function store(Request $request): JsonResponse
     {
+        $this->guardRegistrar($request);
         $shopId = $this->shopId($request);
         $data = $request->validate([
             'name' => ['required', 'string', 'max:150'],
@@ -66,6 +70,9 @@ class TeamController extends OfficineController
             'reason' => ['required', 'string', 'min:3', 'max:500'],
         ]);
         abort_if($m->staff_user_id === $request->user()->id, 422, 'Vous ne pouvez pas modifier votre propre accès.');
+        if (isset($data['role_id']) && (int) $data['role_id'] !== $m->role_id) {
+            $this->guardRegistrar($request);
+        }
         $this->guardTitulaire($request, $m->role_id);
         if (isset($data['role_id'])) {
             $this->guardTitulaire($request, (int) $data['role_id']);
@@ -97,6 +104,12 @@ class TeamController extends OfficineController
     private function find(Request $request, int $id): StaffPharmacy
     {
         return StaffPharmacy::with(['staff', 'role'])->where('shop_id', $this->shopId($request))->findOrFail($id);
+    }
+
+    /** Seuls le super administrateur et l'administrateur enregistrent le personnel et attribuent les rôles. */
+    private function guardRegistrar(Request $request): void
+    {
+        abort_unless($request->user()->hasPermission('admins.manage'), 403, 'Les comptes du personnel et leurs rôles sont enregistrés par l’administration PharmaConnect. Contactez-la pour ajouter une personne ou changer son rôle.');
     }
 
     /** Le titulaire (responsable légal) n'est nommé ou modifié que par l'équipe MUZAYA. */

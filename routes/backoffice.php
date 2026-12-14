@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Controllers\Backoffice\AdminController;
+use App\Http\Controllers\Backoffice\DeliveryController;
 use App\Http\Controllers\Backoffice\AuditController;
 use App\Http\Controllers\Backoffice\AuthController;
 use App\Http\Controllers\Backoffice\DashboardController;
@@ -22,18 +23,52 @@ use Illuminate\Support\Facades\Route;
 */
 
 Route::post('/login', [AuthController::class, 'login'])->middleware('throttle:20,1');
+Route::post('/login/two-factor', [AuthController::class, 'twoFactor'])->middleware('throttle:10,1,bo-2fa');
+Route::post('/forgot-password', [AuthController::class, 'forgot'])->middleware('throttle:5,1,bo-forgot');
+Route::post('/reset-password', [AuthController::class, 'reset'])->middleware('throttle:10,1,bo-reset');
 
 Route::middleware(['auth:sanctum', 'backoffice'])->group(function () {
     Route::get('/me', [AuthController::class, 'me']);
     Route::post('/logout', [AuthController::class, 'logout']);
     Route::post('/me/password', [AuthController::class, 'password'])->middleware('throttle:10,1');
+    Route::controller(\App\Http\Controllers\Backoffice\TwoFactorController::class)->prefix('/me/two-factor')->middleware('throttle:15,1,bo-2fa-setup')->group(function () {
+        Route::get('/', 'show');
+        Route::post('/setup', 'setup');
+        Route::post('/confirm', 'confirm');
+        Route::post('/recovery-codes', 'recoveryCodes');
+        Route::delete('/', 'destroy');
+    });
+
+    // Cloche et alertes sur l'appareil du membre connecté.
+    Route::prefix('/me')->controller(\App\Http\Controllers\Backoffice\StaffNotificationController::class)->group(function () {
+        Route::get('/notifications', 'index');
+        Route::get('/notifications/preferences', 'preferences');
+        Route::put('/notifications/preferences', 'updatePreferences')->middleware('throttle:30,1');
+        Route::post('/notifications/read-all', 'readAll');
+        Route::patch('/notifications/{id}/read', 'read')->whereNumber('id');
+        Route::delete('/notifications/{id}', 'destroy')->whereNumber('id');
+        Route::get('/push/key', 'key');
+        Route::post('/push/subscribe', 'subscribe')->middleware('throttle:20,1');
+        Route::delete('/push/subscribe', 'unsubscribe');
+        Route::post('/push/test', 'test')->middleware('throttle:6,1');
+    });
 
     Route::get('/dashboard', DashboardController::class)->middleware('backoffice:dashboard.view');
 
     // Recherche d'adresse (OpenStreetMap) pour placer une pharmacie sur la carte.
     Route::get('/geocode', \App\Http\Controllers\GeocodeController::class)->middleware('throttle:20,1');
 
+    // Pharmacies de garde (§14) : calendrier, publication sur le site.
+    Route::middleware('backoffice:duty.manage')->group(function () {
+        Route::get('/duty', [\App\Http\Controllers\Backoffice\DutyController::class, 'index']);
+        Route::post('/duty', [\App\Http\Controllers\Backoffice\DutyController::class, 'store']);
+        Route::patch('/duty/{shift}', [\App\Http\Controllers\Backoffice\DutyController::class, 'update']);
+        Route::delete('/duty/{shift}', [\App\Http\Controllers\Backoffice\DutyController::class, 'destroy']);
+    });
+
     Route::middleware('backoffice:pharmacies.view')->group(function () {
+        // Gestion des stocks : état du stock de toutes les pharmacies (consultation).
+        Route::get('/stock', [\App\Http\Controllers\Backoffice\StockOverviewController::class, 'index']);
         Route::get('/pharmacies', [PharmacyController::class, 'index']);
         Route::get('/pharmacies/{shop}', [PharmacyController::class, 'show']);
     });
@@ -67,6 +102,21 @@ Route::middleware(['auth:sanctum', 'backoffice'])->group(function () {
         Route::get('/orders/{order}', [OrderController::class, 'show']);
     });
     Route::patch('/orders/{order}/status', [OrderController::class, 'updateStatus'])->middleware('backoffice:orders.manage');
+
+    // Livraisons à domicile (toutes les pharmacies).
+    Route::get('/deliveries', [DeliveryController::class, 'index'])->middleware('backoffice:orders.view');
+    Route::get('/couriers', [DeliveryController::class, 'couriers'])->middleware('backoffice:orders.view');
+    Route::get('/couriers/{courier}', [DeliveryController::class, 'showCourier'])->whereNumber('courier')->middleware('backoffice:orders.view');
+    Route::middleware('backoffice:deliveries.manage')->group(function () {
+        Route::post('/deliveries/{order}/assign', [DeliveryController::class, 'assign'])->whereNumber('order');
+        Route::post('/deliveries/{order}/depart', [DeliveryController::class, 'depart'])->whereNumber('order');
+        Route::post('/deliveries/{order}/deliver', [DeliveryController::class, 'deliver'])->whereNumber('order')->middleware('throttle:20,1,bo-deliver');
+        Route::post('/deliveries/{order}/fail', [DeliveryController::class, 'fail'])->whereNumber('order');
+        Route::post('/couriers', [DeliveryController::class, 'storeCourier']);
+        Route::patch('/couriers/{courier}', [DeliveryController::class, 'updateCourier'])->whereNumber('courier');
+        Route::delete('/couriers/{courier}', [DeliveryController::class, 'destroyCourier'])->whereNumber('courier');
+        Route::post('/couriers/{courier}/settle', [DeliveryController::class, 'settleCourier'])->whereNumber('courier');
+    });
     Route::get('/reservations', [OrderController::class, 'reservations'])->middleware('backoffice:reservations.view');
     Route::patch('/reservations/{order}/status', [OrderController::class, 'updateStatus'])->middleware('backoffice:reservations.manage');
 
@@ -164,11 +214,22 @@ Route::middleware(['auth:sanctum', 'backoffice'])->group(function () {
         Route::get('/administrators', [AdminController::class, 'index']);
         Route::post('/administrators', [AdminController::class, 'store']);
         Route::patch('/administrators/{admin}', [AdminController::class, 'update']);
+        Route::delete('/administrators/{admin}', [AdminController::class, 'destroy']);
         Route::post('/administrators/{admin}/password', [AdminController::class, 'resetPassword']);
+        Route::post('/administrators/{admin}/two-factor/reset', [AdminController::class, 'resetTwoFactor']);
         Route::get('/administrators/{admin}/logins', [AdminController::class, 'logins']);
+        Route::post('/administrators/{admin}/assignments', [AdminController::class, 'storeAssignment']);
+        Route::patch('/administrators/{admin}/assignments/{assignment}', [AdminController::class, 'updateAssignment'])->whereNumber('assignment');
+        Route::delete('/administrators/{admin}/assignments/{assignment}', [AdminController::class, 'destroyAssignment'])->whereNumber('assignment');
     });
 
     Route::get('/roles', [RoleController::class, 'index'])->middleware('backoffice:admins.manage');
+    // Personnes qui ont un rôle : attribuer / retirer (gestion des comptes).
+    Route::middleware('backoffice:admins.manage')->group(function () {
+        Route::get('/roles/{role}/members', [\App\Http\Controllers\Backoffice\RoleMemberController::class, 'index']);
+        Route::post('/roles/{role}/members', [\App\Http\Controllers\Backoffice\RoleMemberController::class, 'store'])->middleware('throttle:30,1,bo-role-members');
+        Route::delete('/roles/{role}/members/{member}', [\App\Http\Controllers\Backoffice\RoleMemberController::class, 'destroy'])->whereNumber('member');
+    });
     Route::middleware('backoffice:roles.manage')->group(function () {
         Route::post('/roles', [RoleController::class, 'store']);
         Route::patch('/roles/{role}', [RoleController::class, 'update']);
@@ -206,6 +267,23 @@ Route::middleware(['auth:sanctum', 'backoffice'])->group(function () {
         });
         Route::patch('/orders/{order}/status', [Officine\OrderController::class, 'updateStatus'])->whereNumber('order')->middleware('officine:officine.orders.manage');
 
+        // Livraisons de l'officine.
+        Route::middleware('officine:officine.orders.view')->group(function () {
+            Route::get('/deliveries', [Officine\DeliveryController::class, 'index']);
+            Route::get('/couriers', [Officine\DeliveryController::class, 'couriers']);
+            Route::get('/couriers/{courier}', [Officine\DeliveryController::class, 'showCourier'])->whereNumber('courier');
+        });
+        Route::middleware('officine:officine.orders.manage')->group(function () {
+            Route::post('/deliveries/{order}/assign', [Officine\DeliveryController::class, 'assign'])->whereNumber('order');
+            Route::post('/deliveries/{order}/depart', [Officine\DeliveryController::class, 'depart'])->whereNumber('order');
+            Route::post('/deliveries/{order}/deliver', [Officine\DeliveryController::class, 'deliver'])->whereNumber('order')->middleware('throttle:20,1,bo-deliver');
+            Route::post('/deliveries/{order}/fail', [Officine\DeliveryController::class, 'fail'])->whereNumber('order');
+            Route::post('/couriers', [Officine\DeliveryController::class, 'storeCourier']);
+            Route::patch('/couriers/{courier}', [Officine\DeliveryController::class, 'updateCourier'])->whereNumber('courier');
+            Route::delete('/couriers/{courier}', [Officine\DeliveryController::class, 'destroyCourier'])->whereNumber('courier');
+            Route::post('/couriers/{courier}/settle', [Officine\DeliveryController::class, 'settleCourier'])->whereNumber('courier');
+        });
+
         Route::middleware('officine:officine.staff.manage')->group(function () {
             Route::get('/team', [Officine\TeamController::class, 'index']);
             Route::post('/team', [Officine\TeamController::class, 'store']);
@@ -215,6 +293,33 @@ Route::middleware(['auth:sanctum', 'backoffice'])->group(function () {
 
         Route::patch('/settings', [Officine\SettingsController::class, 'update'])->middleware('officine:officine.settings');
         Route::get('/subscription', [Officine\WorkspaceController::class, 'subscription'])->middleware('officine:officine.finance.view');
+
+        // Fournisseurs et approvisionnements (§9).
+        Route::controller(Officine\PurchasingController::class)->group(function () {
+            Route::middleware('officine:officine.purchases.view')->group(function () {
+                Route::get('/purchasing/summary', 'summary');
+                Route::get('/suppliers', 'suppliers');
+                Route::get('/purchase-orders', 'orders');
+                Route::get('/purchase-orders/{order}', 'showOrder')->whereNumber('order');
+                Route::get('/supplier-invoices', 'invoices');
+            });
+            Route::middleware('officine:officine.purchases.manage')->group(function () {
+                Route::post('/suppliers', 'storeSupplier');
+                Route::patch('/suppliers/{supplier}', 'updateSupplier')->whereNumber('supplier');
+                Route::post('/purchase-orders', 'storeOrder');
+                Route::patch('/purchase-orders/{order}', 'updateOrder')->whereNumber('order');
+                Route::post('/purchase-orders/{order}/send', 'sendOrder')->whereNumber('order');
+                Route::post('/purchase-orders/{order}/cancel', 'cancelOrder')->whereNumber('order');
+                Route::post('/purchase-orders/{order}/close', 'closeOrder')->whereNumber('order');
+                Route::post('/purchase-orders/{order}/receive', 'receive')->whereNumber('order')->middleware('throttle:60,1');
+            });
+            Route::middleware('officine:officine.invoices.manage')->group(function () {
+                Route::get('/supplier-invoices/accounts', 'accounts');
+                Route::post('/supplier-invoices', 'storeInvoice');
+                Route::post('/supplier-invoices/{invoice}/payments', 'payInvoice')->whereNumber('invoice');
+                Route::post('/supplier-invoices/{invoice}/cancel', 'cancelInvoice')->whereNumber('invoice');
+            });
+        });
 
         // Comptabilité de l'officine (§3.7, §12, §16).
         Route::prefix('accounting')->controller(Officine\AccountingController::class)->group(function () {

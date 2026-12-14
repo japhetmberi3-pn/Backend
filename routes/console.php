@@ -31,3 +31,7 @@ Schedule::command('certifications:refresh')->dailyAt('03:00');
 // Abonnements à échéance dépassée : expirés (cahier des charges §13).
 Schedule::command('subscriptions:expire')->dailyAt('00:30');
 Schedule::command('subscriptions:remind')->dailyAt('08:00');
+
+// Historique personnel : suppression automatique après 30 jours.
+Schedule::command('history:purge')->dailyAt('02:30');
+Schedule::command('history:purge --app=pharmaconnect')->dailyAt('02:40');

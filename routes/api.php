@@ -41,6 +41,10 @@ Route::middleware('throttle:auth')->group(function () {
     Route::post('/register', [AuthController::class, 'register']);
     Route::post('/login', [AuthController::class, 'login']);
 
+    // Mot de passe oublié : lien à usage unique par e-mail.
+    Route::post('/auth/forgot-password', [\App\Http\Controllers\PasswordResetController::class, 'forgot'])->middleware('throttle:5,1');
+    Route::post('/auth/reset-password', [\App\Http\Controllers\PasswordResetController::class, 'reset'])->middleware('throttle:10,1');
+
     Route::get('/auth/google', [GoogleAuthController::class, 'redirect']);
     Route::get('/auth/google/callback', [GoogleAuthController::class, 'callback']);
 
@@ -70,6 +74,8 @@ Route::middleware('pharma.members')->group(function () {
 
     // Pharmacies (liste et fiche).
     Route::get('/shops', [ShopController::class, 'all'])->middleware('throttle:120,1');
+    // Pharmacies de garde (maintenant et prochains jours).
+    Route::get('/duty', [\App\Http\Controllers\DutyController::class, 'index'])->middleware('throttle:120,1');
     Route::get('/shops/{shop}', [ShopController::class, 'show'])->middleware('throttle:120,1');
 
     // Itinéraire jusqu'à une pharmacie (OpenStreetMap).
@@ -130,6 +136,12 @@ Route::middleware(['auth:sanctum', 'last.seen'])->group(function () {
 
     // Changer son mot de passe
     Route::put('/profile/password', [ProfileController::class, 'updatePassword'])->middleware('throttle:6,1');
+
+    // Historique personnel (recherches, consultations, commandes), effacé après 30 jours.
+    Route::get('/history', [\App\Http\Controllers\UserHistoryController::class, 'index']);
+    Route::post('/history', [\App\Http\Controllers\UserHistoryController::class, 'store'])->middleware('throttle:120,1');
+    Route::delete('/history', [\App\Http\Controllers\UserHistoryController::class, 'clear'])->middleware('throttle:30,1');
+    Route::delete('/history/{id}', [\App\Http\Controllers\UserHistoryController::class, 'destroy'])->whereNumber('id')->middleware('throttle:120,1');
 
     // Notifications sur l'appareil (Web Push)
     Route::get('/push/key', [\App\Http\Controllers\PushSubscriptionController::class, 'key']);
@@ -325,6 +337,10 @@ Route::middleware(['auth:sanctum', 'last.seen'])->group(function () {
         [NotificationController::class, 'index']
     );
 
+    // Réglages des alertes sur l'appareil, par catégorie.
+    Route::get('/notifications/preferences', [NotificationController::class, 'preferences']);
+    Route::put('/notifications/preferences', [NotificationController::class, 'updatePreferences'])->middleware('throttle:30,1');
+
     Route::patch(
         '/notifications/{id}/read',
         [NotificationController::class, 'markAsRead']
@@ -414,6 +430,12 @@ Route::middleware(['auth:sanctum', 'last.seen'])->group(function () {
         [MessageController::class, 'store']
     );
 
+    // Pièce jointe d'un message (participants seulement)
+    Route::get(
+        '/messages/{message}/attachment',
+        [MessageController::class, 'attachment']
+    )->middleware('throttle:120,1');
+
     // Marquer un message comme lu
     Route::patch(
         '/messages/{message}/read',
@@ -481,6 +503,21 @@ Route::middleware(['auth:sanctum', 'last.seen'])->group(function () {
 
     // Historique de ma pharmacie : ventes, commandes, stock et caisse (consultation et export).
     Route::get('/shop/history', [\App\Http\Controllers\ShopHistoryController::class, 'index'])->middleware('throttle:60,1');
+
+    // Livraisons à domicile et transporteurs de ma pharmacie.
+    Route::controller(\App\Http\Controllers\ShopDeliveryController::class)->prefix('shop')->group(function () {
+        Route::get('/deliveries', 'index');
+        Route::post('/deliveries/{order}/assign', 'assign')->whereNumber('order');
+        Route::post('/deliveries/{order}/depart', 'depart')->whereNumber('order');
+        Route::post('/deliveries/{order}/deliver', 'deliver')->whereNumber('order')->middleware('throttle:20,1,shop-deliver');
+        Route::post('/deliveries/{order}/fail', 'fail')->whereNumber('order');
+        Route::get('/couriers', 'couriers');
+        Route::post('/couriers', 'storeCourier')->middleware('throttle:30,1,shop-couriers');
+        Route::get('/couriers/{courier}', 'showCourier')->whereNumber('courier');
+        Route::patch('/couriers/{courier}', 'updateCourier')->whereNumber('courier');
+        Route::delete('/couriers/{courier}', 'destroyCourier')->whereNumber('courier');
+        Route::post('/couriers/{courier}/settle', 'settleCourier')->whereNumber('courier');
+    });
 
     // Caisse et vente au comptoir de ma pharmacie (§10).
     Route::prefix('shop/cash')->controller(\App\Http\Controllers\ShopCashController::class)->group(function () {

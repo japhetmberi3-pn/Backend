@@ -76,6 +76,10 @@ class SupportController extends Controller
         ]);
         if (!$internal) {
             $ticket->user?->notify(new SupportReplyNotification($ticket));
+            // Demande envoyée depuis une officine du back-office : son auteur est prévenu.
+            if ($ticket->staff_user_id && $ticket->shop_id) {
+                \App\Services\StaffNotifier::toStaff((int) $ticket->staff_user_id, 'support', "Réponse de l’assistance · {$ticket->reference}", \Illuminate\Support\Str::limit($data['body'], 140), "/admin/officine/{$ticket->shop_id}/support?ticket={$ticket->id}");
+            }
         }
         StaffAuditLog::record($internal ? 'support.note' : 'support.reply', $ticket, null, ['statut' => $status], null, "{$ticket->reference} · {$ticket->subject}");
 

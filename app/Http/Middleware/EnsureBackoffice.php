@@ -30,6 +30,11 @@ class EnsureBackoffice
             return response()->json(['message' => 'Ce compte administrateur est désactivé.'], 403);
         }
 
+        // Double authentification obligatoire et pas encore configurée : seul « Mon compte » reste accessible.
+        if (\App\Services\StaffTwoFactor::mustSetUp($user) && !$request->is('api/backoffice/me', 'api/backoffice/me/*', 'api/backoffice/logout')) {
+            return response()->json(['message' => 'Configurez la double authentification pour continuer (Mon compte → Sécurité).', 'code' => 'two_factor_setup_required'], 403);
+        }
+
         if ($permission && !$user->hasPermission($permission)) {
             return response()->json(['message' => 'Vous n’avez pas la permission d’accéder à ce module.'], 403);
         }

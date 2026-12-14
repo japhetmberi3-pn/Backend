@@ -124,11 +124,10 @@ class SecurityAudit2Test extends PharmaTestCase
         $super = $this->platform('super_admin');
         $h = $this->login($this->officine('titulaire', $shop->id));
 
-        // Rattacher l'e-mail d'un super administrateur : le compte existant est rattaché, son mot de passe ne change pas…
-        $memberId = $this->postJson("/api/backoffice/officine/{$shop->id}/team", ['name' => 'X', 'email' => $super->email, 'role_id' => Role::where('slug', 'caissier')->value('id'), 'password' => 'Piratage12345'], $h)->assertCreated()->json('member.id');
-        $this->assertTrue(\Illuminate\Support\Facades\Hash::check('MotDePasse123', $super->fresh()->password));
-        // … et le titulaire ne peut pas le réinitialiser.
-        $this->postJson("/api/backoffice/officine/{$shop->id}/team/{$memberId}/password", ['password' => 'Piratage12345', 'reason' => 'test'], $h)->assertForbidden();
+        // Le titulaire n'enregistre aucun compte (module Personnel réservé à l'administration) : il ne peut donc pas rattacher un super administrateur…
+        $this->postJson("/api/backoffice/officine/{$shop->id}/team", ['name' => 'X', 'email' => $super->email, 'role_id' => Role::where('slug', 'caissier')->value('id'), 'password' => 'Piratage12345'], $h)->assertForbidden();
+        $this->assertSame(0, $super->pharmacies()->count());
+        // … ni changer son mot de passe.
         $this->assertTrue(\Illuminate\Support\Facades\Hash::check('MotDePasse123', $super->fresh()->password));
     }
 

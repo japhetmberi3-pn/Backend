@@ -197,7 +197,7 @@ class CounterSales
     /** Ferme la caisse : écart = espèces comptées − espèces attendues (motif obligatoire s'il y a un écart). */
     public static function close(Shop $shop, array $actor, int $counted, ?string $note): CashSession
     {
-        return (new Product)->getConnection()->transaction(function () use ($shop, $actor, $counted, $note) {
+        $session = (new Product)->getConnection()->transaction(function () use ($shop, $actor, $counted, $note) {
             $session = CashSession::where('shop_id', $shop->id)->whereNull('closed_at')->lockForUpdate()->first();
             if (!$session) {
                 self::fail('session', 'La caisse est déjà fermée.');
@@ -215,6 +215,14 @@ class CounterSales
 
             return $session;
         });
+
+        // Écart de caisse : le titulaire et le comptable de l'officine sont prévenus.
+        if ((int) $session->difference !== 0) {
+            $diff = (int) $session->difference;
+            StaffNotifier::toPharmacy($shop->id, 'officine.accounting.view', 'cash', 'Écart de caisse', ($diff > 0 ? '+' : '') . number_format($diff, 0, ',', ' ') . " FCFA à la fermeture par {$actor['name']}" . ($session->closing_note ? " : {$session->closing_note}" : ''), "/admin/officine/{$shop->id}/cash");
+        }
+
+        return $session;
     }
 
     /** Espèces attendues dans le tiroir : fond + ventes en espèces + entrées − sorties. */

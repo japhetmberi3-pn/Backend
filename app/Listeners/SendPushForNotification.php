@@ -35,6 +35,10 @@ class SendPushForNotification
             return;
         }
         $type = (string) ($data['type'] ?? '');
+        // Catégorie coupée par l'utilisateur dans ses réglages : la notification reste dans la cloche, sans alerte.
+        if (!\App\Services\NotificationPreferences::allowsPush($event->notifiable, \App\Services\NotificationPreferences::categoryOf($type))) {
+            return;
+        }
 
         WebPush::toUser($event->notifiable, [
             'title' => (string) ($data['push_title'] ?? $data['title'] ?? self::TITLES[$type] ?? 'PharmaConnect'),

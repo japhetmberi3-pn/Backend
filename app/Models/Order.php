@@ -50,6 +50,10 @@ class Order extends Model
         'longitude' => 'decimal:7',
         'delivery_date' => 'date',
         'paid_at' => 'datetime',
+        'assigned_at' => 'datetime',
+        'out_for_delivery_at' => 'datetime',
+        'delivered_at' => 'datetime',
+        'cash_remitted_at' => 'datetime',
     ];
 
     // Pas de relation "paymentMethod" : en JSON elle s'appellerait
@@ -58,6 +62,17 @@ class Order extends Model
     /** Caractères du n° de suivi : sans 0/O ni 1/I/L, pour être dicté ou recopié sans erreur. */
     /** PharmaConnect : une commande terminée ou annulée reste visible 30 jours dans l'historique du client. */
     public const CLIENT_HISTORY_DAYS = 30;
+
+    /** Étapes d'une livraison à domicile. */
+    public const DELIVERY_STATUSES = ['to_assign', 'assigned', 'on_the_way', 'delivered', 'failed'];
+
+    /** Le code de remise n'est montré qu'au client (il le donne au livreur). */
+    protected $hidden = ['delivery_code'];
+
+    public function courier(): \Illuminate\Database\Eloquent\Relations\BelongsTo
+    {
+        return $this->belongsTo(Courier::class);
+    }
 
     public const FINISHED_STATUSES = ['delivered', 'cancelled', 'completed'];
 
@@ -89,6 +104,12 @@ class Order extends Model
     {
         static::creating(function (Order $order) {
             $order->tracking_number ??= self::newTrackingNumber($order->getConnection()->getName());
+            // Livraison à domicile : à organiser, avec un code de remise et les frais du moment.
+            if ($order->order_type === 'delivery' && $order->delivery_status === null && \Illuminate\Support\Facades\Schema::connection($order->getConnection()->getName())->hasColumn('orders', 'delivery_status')) {
+                $order->delivery_status = 'to_assign';
+                $order->delivery_code = str_pad((string) random_int(0, 9999), 4, '0', STR_PAD_LEFT);
+                $order->delivery_fee = (int) rescue(fn () => \App\Services\Settings::get('delivery_fee', 0), 0, false);
+            }
         });
 
         // Le client est prévenu à chaque changement de statut (cloche + notification sur l'appareil),

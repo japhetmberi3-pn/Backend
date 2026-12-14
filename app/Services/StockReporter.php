@@ -39,7 +39,9 @@ class StockReporter
             }
 
             $result['reports']++;
-            $report->user->notify(new StockReportNotification($report));
+            $notification = new StockReportNotification($report);
+            $report->user->notify($notification);
+            \App\Services\StaffNotifier::toPharmacy((int) $shopId, 'officine.stock.view', 'stock', 'État du stock', $notification->toArray($report->user)['message'], "/admin/officine/{$shopId}/stock");
         }
 
         return $result;
