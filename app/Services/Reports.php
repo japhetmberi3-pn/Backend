@@ -26,7 +26,12 @@ class Reports
         'subscriptions' => 'Abonnements et paiements',
         'stock' => 'Stocks : ruptures et péremptions',
         'activity' => 'Activité des utilisateurs du back-office',
+        'crm' => 'Activité commerciale',
+        'calls' => 'Appels téléphoniques',
     ];
+
+    /** Rapports qui montrent le travail de toute l'équipe : permission supplémentaire. */
+    public const PERMISSIONS = ['crm' => 'crm.supervise', 'calls' => 'calls.view_all'];
 
     public static function build(string $type, Carbon $from, Carbon $to): array
     {
@@ -37,6 +42,8 @@ class Reports
             'subscriptions' => self::subscriptions($from, $to),
             'stock' => self::stock(),
             'activity' => self::activity($from, $to),
+            'crm' => self::crm($from, $to),
+            'calls' => self::calls($from, $to),
         };
 
         return ['type' => $type, 'title' => self::TYPES[$type], 'from' => $from->toDateString(), 'to' => $to->toDateString(), 'generated_at' => now()->toDateTimeString(), ...$report];
@@ -78,6 +85,38 @@ class Reports
             'columns' => ['Pharmacie', 'Commandes', 'Annulées', 'Unités vendues', 'Chiffre d’affaires (FCFA)'],
             'rows' => $rows->map(fn ($r) => [$r->name, (int) $r->orders, (int) $r->cancelled, (int) $r->units, (float) $r->revenue])->all(),
             'summary' => ['Pharmacies actives sur la période' => $rows->count(), 'Chiffre d’affaires total (FCFA)' => (float) $rows->sum('revenue')],
+        ];
+    }
+
+    private static function crm(Carbon $from, Carbon $to): array
+    {
+        $s = CrmStats::build($from, $to);
+
+        return [
+            'columns' => ['Commercial', 'Prospects en cours', 'Contacts', 'Relances faites', 'Relances en retard', 'Partenaires gagnés', 'Abandons', 'Appels', 'Minutes d’appel'],
+            'rows' => array_map(fn ($r) => [$r['name'], $r['portfolio'], $r['contacts'], $r['followups_done'], $r['overdue'], $r['won'], $r['lost'], $r['calls'], (int) round($r['call_seconds'] / 60)], $s['staff']),
+            'summary' => [
+                'Nouveaux prospects' => $s['crm']['created'], 'Contacts' => $s['crm']['contacts'], 'Partenaires gagnés' => $s['crm']['won'], 'Abandons' => $s['crm']['lost'],
+                ...$s['stages']->mapWithKeys(fn ($x) => ['Étape : ' . $x['label'] => $x['count']])->all(),
+            ],
+        ];
+    }
+
+    private static function calls(Carbon $from, Carbon $to): array
+    {
+        $calls = \App\Models\Backoffice\RingoverCall::with('staff:id,name')->whereBetween('started_at', [$from, $to])->latest('started_at')->limit(5000)->get();
+
+        return [
+            'columns' => ['Date', 'Sens', 'Contact', 'Numéro', 'Collaborateur', 'Résultat', 'Durée (s)', 'Compte rendu'],
+            'rows' => $calls->map(fn ($c) => [
+                $c->started_at?->format('d/m/Y H:i'), $c->direction === 'inbound' ? 'Reçu' : 'Émis', $c->contact_label ?? '—',
+                \App\Support\PhoneNumber::display($c->contact_number) ?? 'Masqué', $c->staff?->name ?? '—',
+                \App\Models\Backoffice\RingoverCall::STATUSES[$c->status] ?? $c->status, (int) $c->duration, $c->report ?? '',
+            ])->all(),
+            'summary' => [
+                'Appels' => $calls->count(), 'Reçus' => $calls->where('direction', 'inbound')->count(), 'Émis' => $calls->where('direction', 'outbound')->count(),
+                'Manqués' => $calls->whereIn('status', \App\Models\Backoffice\RingoverCall::MISSED)->count(), 'Durée totale (min)' => (int) round($calls->sum('duration') / 60),
+            ],
         ];
     }
 

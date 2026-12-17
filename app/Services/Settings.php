@@ -21,6 +21,7 @@ class Settings
         'orders' => ['Commandes et réservations', 'Règles appliquées à chaque commande.'],
         'stock' => ['Stocks et pharmacies', 'Alertes de stock, péremptions et certification.'],
         'subscriptions' => ['Abonnements', 'Rappels et échéances des abonnements.'],
+        'telephony' => ['Téléphonie et CRM', 'Rappels des relances, enregistrements et durée de conservation des appels.'],
         'security' => ['Sécurité du back-office', 'Sessions et protection contre les tentatives de connexion.'],
     ];
 
@@ -63,6 +64,12 @@ class Settings
         'subscription_reminder_days' => ['subscriptions', 'Rappels avant échéance (jours)', 'list', '15,7,1', ['string', 'max:40', 'regex:/^\s*\d{1,3}(\s*,\s*\d{1,3}){0,5}\s*$/'], false, 'Jours avant l’échéance où le pharmacien est prévenu, séparés par des virgules.'],
         'subscription_alert_days' => ['subscriptions', 'Échéance « proche » (jours)', 'int', 15, ['integer', 'min:1', 'max:90'], false, 'Pour le tableau de bord et le filtre « échéance proche ».'],
         // Sécurité
+        // Téléphonie et CRM
+        'crm_reminder_minutes' => ['telephony', 'Rappel d’une relance (minutes avant)', 'int', 30, ['integer', 'min:0', 'max:1440'], false, 'Notification envoyée au commercial avant l’heure prévue.'],
+        'call_recordings_enabled' => ['telephony', 'Accès aux enregistrements d’appels', 'bool', false, ['boolean'], false, 'À activer seulement si vos correspondants sont informés de l’enregistrement et que le cadre légal est validé.'],
+        'call_transcripts_enabled' => ['telephony', 'Conserver transcriptions et résumés', 'bool', false, ['boolean'], false, 'Même condition que les enregistrements. Nécessite une offre Ringover qui les fournit.'],
+        'call_media_days' => ['telephony', 'Conservation des enregistrements et transcriptions (jours)', 'int', 90, ['integer', 'min:1', 'max:730'], false, 'Passé ce délai, le back-office n’y donne plus accès.'],
+        'call_log_months' => ['telephony', 'Conservation du journal des appels (mois)', 'int', 24, ['integer', 'min:1', 'max:120'], false, 'Les appels plus anciens sont supprimés. Les comptes rendus restent dans les fiches commerciales.'],
         'backoffice_session_minutes' => ['security', 'Durée d’une session (minutes)', 'int', null, ['integer', 'min:15', 'max:1440'], false, 'Après ce délai, il faut se reconnecter au back-office.'],
         'backoffice_max_login_attempts' => ['security', 'Tentatives de connexion avant blocage', 'int', null, ['integer', 'min:3', 'max:20'], false, null],
         'backoffice_two_factor_required' => ['security', 'Double authentification obligatoire pour l’équipe PharmaConnect', 'bool', false, ['boolean'], false, 'Activée : chaque membre de l’équipe (rôle plateforme) doit configurer une application d’authentification avant d’utiliser le back-office.'],

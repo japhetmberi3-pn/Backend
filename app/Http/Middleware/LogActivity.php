@@ -75,6 +75,8 @@ class LogActivity
         'POST notifications/read-all',
         'PATCH notifications/read-all',
         'DELETE notifications/{id}',
+        // Plusieurs événements par appel ; le journal des appels les garde déjà.
+        'POST backoffice/webhooks/ringover',
     ];
 
     public function handle(Request $request, Closure $next): Response

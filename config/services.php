@@ -57,6 +57,19 @@ return [
         'gmail_token_file' => env('GMAIL_TOKEN_FILE', 'gmail-sender.json'),
     ],
 
+    // Téléphonie (Ringover). Clés lues côté serveur uniquement.
+    'ringover' => [
+        'key' => env('RINGOVER_API_KEY'),
+        'url' => env('RINGOVER_API_URL', 'https://public-api.ringover.com/v2'),
+        // Clé de signature des webhooks (tableau de bord Ringover → Développeur → Webhooks).
+        'webhook_key' => env('RINGOVER_WEBHOOK_KEY'),
+        // Adresse exacte déclarée chez Ringover : elle fait partie de la signature.
+        'webhook_url' => env('RINGOVER_WEBHOOK_URL'),
+        'tolerance' => (int) env('RINGOVER_WEBHOOK_TOLERANCE', 3600),
+        // Poste qui sonne lors d'un appel en un clic : ALL, APP, WEB, SIP, MOB ou EXT.
+        'device' => env('RINGOVER_DEVICE', 'ALL'),
+    ],
+
         'frontend' => [
         'url' => env('FRONTEND_URL', 'http://127.0.0.1:3000'),
     ],

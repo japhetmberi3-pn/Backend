@@ -29,6 +29,10 @@ class ScheduledTasksTest extends PharmaTestCase
         'subscriptions:remind' => '0 8 * * *',
         'history:purge' => '30 2 * * *',
         'history:purge --app=pharmaconnect' => '40 2 * * *',
+        'crm:remind' => '*/5 * * * *',
+        'crm:remind --overdue' => '0 7 * * *',
+        'ringover:sync' => '0 * * * *',
+        'calls:purge' => '50 2 * * *',
     ];
 
     public function test_le_planning_contient_chaque_tache_a_la_bonne_frequence(): void

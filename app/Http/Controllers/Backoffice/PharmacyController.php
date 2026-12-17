@@ -14,6 +14,7 @@ use Illuminate\Validation\Rules\Password;
 use App\Models\Order;
 use App\Models\Product;
 use App\Models\Shop;
+use App\Services\Crm;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -140,6 +141,7 @@ class PharmacyController extends Controller
 
         $shop->forceFill(['account_status' => 'suspended', 'suspension_reason' => $data['reason']])->save();
         StaffAuditLog::record('pharmacy.suspended', $shop, ['account_status' => 'active'], ['account_status' => 'suspended'], $data['reason']);
+        Crm::safely(fn () => Crm::shopStatusChanged($shop, $data['reason'], $request->user()));
 
         return response()->json(['message' => 'Pharmacie suspendue.', 'pharmacy' => $this->shopRow($shop->load('user'))]);
     }
@@ -151,6 +153,7 @@ class PharmacyController extends Controller
 
         $shop->forceFill(['account_status' => 'active', 'suspension_reason' => null])->save();
         StaffAuditLog::record('pharmacy.reactivated', $shop, ['account_status' => 'suspended'], ['account_status' => 'active'], $data['reason']);
+        Crm::safely(fn () => Crm::shopStatusChanged($shop, $data['reason'], $request->user()));
 
         return response()->json(['message' => 'Pharmacie réactivée.', 'pharmacy' => $this->shopRow($shop->load('user'))]);
     }
@@ -190,6 +193,8 @@ class PharmacyController extends Controller
             'owner_name' => ['required', 'string', 'min:2', 'max:255'],
             'owner_email' => ['required', 'email', 'max:255', Rule::unique('users', 'email')],
             'password' => ['nullable', Password::min(10)->letters()->numbers()],
+            // Prospect du CRM à l'origine de l'inscription.
+            'crm_account_id' => ['nullable', 'integer'],
         ], [
             'owner_email.unique' => 'Un compte existe déjà avec cette adresse e-mail sur le site.',
             'phone.regex' => 'Numéro de téléphone invalide.',
@@ -218,6 +223,7 @@ class PharmacyController extends Controller
         });
 
         StaffAuditLog::record('pharmacy.created', $shop, null, ['pharmacie' => $shop->name, 'responsable' => $data['owner_name'] . ' <' . Str::lower($data['owner_email']) . '>']);
+        Crm::safely(fn () => Crm::linkShop($shop->load('user'), $data['crm_account_id'] ?? null, $request->user()));
 
         return response()->json([
             'message' => 'Pharmacie inscrite. Transmettez ses identifiants au pharmacien.',

@@ -17,14 +17,20 @@ use Symfony\Component\HttpFoundation\StreamedResponse;
 /** Rapports (§16) : consultation, export Excel (CSV) et PDF. Chaque export est journalisé. */
 class ReportController extends Controller
 {
-    public function types(): JsonResponse
+    public function types(Request $request): JsonResponse
     {
-        return response()->json(['types' => Reports::TYPES]);
+        return response()->json(['types' => array_filter(Reports::TYPES, fn ($t) => $this->allowed($request, $t), ARRAY_FILTER_USE_KEY)]);
+    }
+
+    private function allowed(Request $request, string $type): bool
+    {
+        return !isset(Reports::PERMISSIONS[$type]) || $request->user()->hasPermission(Reports::PERMISSIONS[$type]);
     }
 
     public function show(Request $request, string $type): JsonResponse|Response
     {
         abort_unless(isset(Reports::TYPES[$type]), 404);
+        abort_unless($this->allowed($request, $type), 403, 'Ce rapport est réservé à la supervision.');
         $v = $request->validate([
             'from' => ['nullable', 'date'],
             'to' => ['nullable', 'date', 'after_or_equal:from'],

@@ -27,6 +27,9 @@ Route::post('/login/two-factor', [AuthController::class, 'twoFactor'])->middlewa
 Route::post('/forgot-password', [AuthController::class, 'forgot'])->middleware('throttle:5,1,bo-forgot');
 Route::post('/reset-password', [AuthController::class, 'reset'])->middleware('throttle:10,1,bo-reset');
 
+// Événements d'appel envoyés par Ringover : signature vérifiée dans le contrôleur, pas de session.
+Route::post('/webhooks/ringover', \App\Http\Controllers\Backoffice\RingoverWebhookController::class)->middleware('throttle:600,1,ringover-webhook');
+
 Route::middleware(['auth:sanctum', 'backoffice'])->group(function () {
     Route::get('/me', [AuthController::class, 'me']);
     Route::post('/logout', [AuthController::class, 'logout']);
@@ -140,6 +143,52 @@ Route::middleware(['auth:sanctum', 'backoffice'])->group(function () {
         Route::post('/support/{ticket}/reply', [\App\Http\Controllers\Backoffice\SupportController::class, 'reply'])->whereNumber('ticket');
         Route::patch('/support/{ticket}', [\App\Http\Controllers\Backoffice\SupportController::class, 'update'])->whereNumber('ticket');
         Route::patch('/support-feedback/{feedback}', [\App\Http\Controllers\Backoffice\SupportController::class, 'updateFeedback'])->whereNumber('feedback');
+    });
+
+    // CRM commercial : prospects, partenaires, relances (chacun ses fiches, sauf « crm.supervise »).
+    Route::prefix('crm')->controller(\App\Http\Controllers\Backoffice\CrmController::class)->group(function () {
+        Route::middleware('backoffice:crm.view')->group(function () {
+            Route::get('/options', 'options');
+            Route::get('/pipeline', 'pipeline');
+            Route::get('/stats', 'stats');
+            Route::get('/followups', 'followups');
+            Route::get('/accounts', 'index');
+            Route::get('/accounts/{account}', 'show')->whereNumber('account');
+        });
+        Route::middleware('backoffice:crm.manage')->group(function () {
+            Route::post('/accounts', 'store');
+            Route::patch('/accounts/{account}', 'update')->whereNumber('account');
+            Route::post('/accounts/{account}/stage', 'stage')->whereNumber('account');
+            Route::post('/accounts/{account}/activities', 'storeActivity')->whereNumber('account');
+            Route::post('/accounts/{account}/followups', 'storeFollowup')->whereNumber('account');
+            Route::patch('/followups/{followup}', 'updateFollowup')->whereNumber('followup');
+            Route::post('/followups/{followup}/complete', 'completeFollowup')->whereNumber('followup');
+        });
+        Route::middleware('backoffice:crm.supervise')->group(function () {
+            Route::post('/accounts/{account}/assign', 'assign')->whereNumber('account');
+            Route::post('/accounts/{account}/archive', 'archive')->whereNumber('account');
+            Route::post('/import-pharmacies', 'importShops')->middleware('throttle:10,1,bo-crm-import');
+        });
+    });
+
+    // Téléphonie Ringover : journal, appel entrant, comptes rendus, configuration.
+    Route::controller(\App\Http\Controllers\Backoffice\CallController::class)->group(function () {
+        Route::middleware('backoffice:calls.use')->prefix('calls')->group(function () {
+            Route::get('/', 'index');
+            Route::get('/live', 'live');
+            Route::post('/dial', 'dial')->middleware('throttle:20,1,bo-dial');
+            Route::get('/{call}', 'show')->whereNumber('call');
+            Route::post('/{call}/report', 'report')->whereNumber('call');
+            Route::post('/{call}/link', 'link')->whereNumber('call')->middleware('backoffice:crm.manage');
+            Route::post('/{call}/handled', 'handled')->whereNumber('call');
+            Route::post('/{call}/ticket', 'ticket')->whereNumber('call')->middleware('backoffice:support.manage');
+            Route::get('/{call}/recording', 'recording')->whereNumber('call')->middleware(['backoffice:calls.recordings', 'throttle:30,1,bo-recording']);
+        });
+        Route::middleware('backoffice:calls.configure')->prefix('telephony')->group(function () {
+            Route::get('/', 'configuration');
+            Route::post('/sync-users', 'syncUsers')->middleware('throttle:10,1,bo-ringover-sync');
+            Route::patch('/users/{staff}', 'updateUser');
+        });
     });
 
     // Notifications : annonces aux pharmacies et utilisateurs.

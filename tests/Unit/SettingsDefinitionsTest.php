@@ -63,6 +63,6 @@ class SettingsDefinitionsTest extends TestCase
 
     public function test_tous_les_rapports_sont_declares(): void
     {
-        $this->assertSame(['orders', 'sales', 'pharmacies', 'subscriptions', 'stock', 'activity'], array_keys(Reports::TYPES));
+        $this->assertSame(['orders', 'sales', 'pharmacies', 'subscriptions', 'stock', 'activity', 'crm', 'calls'], array_keys(Reports::TYPES));
     }
 }

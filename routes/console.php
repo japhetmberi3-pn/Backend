@@ -35,3 +35,11 @@ Schedule::command('subscriptions:remind')->dailyAt('08:00');
 // Historique personnel : suppression automatique après 30 jours.
 Schedule::command('history:purge')->dailyAt('02:30');
 Schedule::command('history:purge --app=pharmaconnect')->dailyAt('02:40');
+
+// CRM commercial : rappel avant chaque relance, bilan des retards le matin (8 h à Brazzaville = 7 h UTC).
+Schedule::command('crm:remind')->everyFiveMinutes()->withoutOverlapping();
+Schedule::command('crm:remind --overdue')->dailyAt('07:00');
+
+// Téléphonie : appels dont le webhook s'est perdu, puis durées de conservation.
+Schedule::command('ringover:sync')->hourly()->withoutOverlapping();
+Schedule::command('calls:purge')->dailyAt('02:50');

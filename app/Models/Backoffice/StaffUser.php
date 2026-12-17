@@ -19,7 +19,7 @@ class StaffUser extends Authenticatable
 
     protected $connection = 'backoffice';
 
-    protected $fillable = ['name', 'email', 'password', 'role_id', 'active', 'deactivation_reason', 'last_login_at', 'last_login_ip', 'password_changed_at', 'notification_preferences'];
+    protected $fillable = ['name', 'email', 'password', 'role_id', 'active', 'deactivation_reason', 'last_login_at', 'last_login_ip', 'password_changed_at', 'notification_preferences', 'ringover_user_id', 'ringover_number'];
 
     protected $hidden = ['password', 'remember_token', 'two_factor_secret', 'two_factor_recovery_codes'];
 

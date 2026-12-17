@@ -24,6 +24,8 @@ class StaffNotifier
         'cash' => ['Caisse', 'Écart constaté à la fermeture de caisse.', 'pharmacy'],
         'subscriptions' => ['Abonnements', 'Abonnements arrivant à échéance.', 'platform'],
         'deliveries' => ['Livraisons', 'Nouvelles livraisons à organiser, remises et livraisons manquées.', 'platform'],
+        'crm' => ['CRM et relances', 'Relances à faire, en retard, et pharmacies à inscrire.', 'platform'],
+        'calls' => ['Appels', 'Appels manqués et messages vocaux.', 'platform'],
     ];
 
     /** Membres de l'équipe PharmaConnect qui ont cette permission. */

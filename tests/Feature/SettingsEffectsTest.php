@@ -117,7 +117,7 @@ class SettingsEffectsTest extends PharmaTestCase
 
         $res = $this->getJson('/api/backoffice/settings', $h)->assertOk();
         $this->assertCount(count(Settings::DEFINITIONS), $res->json('definitions'));
-        $this->assertCount(7, $res->json('groups'));
+        $this->assertCount(8, $res->json('groups'));
         $this->patchJson('/api/backoffice/settings', ['subscription_reminder_days' => 'quinze'], $h)->assertUnprocessable();
         $this->patchJson('/api/backoffice/settings', ['social_facebook' => 'http://pas-https.cg'], $h)->assertUnprocessable();
         $this->patchJson('/api/backoffice/settings', ['delivery_enabled' => false, 'company_rccm' => 'CG-BZV-01-2026-B12-00001'], $h)->assertOk()->assertJsonPath('values.delivery_enabled', false);
