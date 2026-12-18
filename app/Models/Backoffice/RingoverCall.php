@@ -6,7 +6,7 @@ use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
-/** Appel téléphonique passé ou reçu par Ringover, rapproché d'une fiche, d'une pharmacie ou d'un client. */
+/** Appel téléphonique (Ringover, standard ou téléphone de l'appareil), rapproché d'une fiche, d'une pharmacie ou d'un client. */
 class RingoverCall extends Model
 {
     protected $connection = 'backoffice';
@@ -17,8 +17,6 @@ class RingoverCall extends Model
     public const MISSED = ['missed', 'voicemail'];
 
     protected $guarded = ['id'];
-
-    protected $hidden = ['record_url'];
 
     protected $casts = ['started_at' => 'datetime', 'answered_at' => 'datetime', 'ended_at' => 'datetime', 'handled_at' => 'datetime'];
 

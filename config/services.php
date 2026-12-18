@@ -70,6 +70,15 @@ return [
         'device' => env('RINGOVER_DEVICE', 'ALL'),
     ],
 
+    // Standard téléphonique de l'entreprise (3CX, Yeastar, FreePBX…) relié aux lignes MTN / Airtel.
+    'pbx' => [
+        // Jeton partagé : le standard l'envoie dans l'en-tête X-Pbx-Token (ou ?token= s'il ne sait pas faire mieux).
+        'token' => env('PBX_WEBHOOK_TOKEN'),
+        // Facultatif : adresse d'appel en un clic du standard, avec {extension} et {number} (+242…) ou {national} (06…).
+        'dial_url' => env('PBX_DIAL_URL'),
+        'dial_method' => env('PBX_DIAL_METHOD', 'GET'),
+    ],
+
         'frontend' => [
         'url' => env('FRONTEND_URL', 'http://127.0.0.1:3000'),
     ],

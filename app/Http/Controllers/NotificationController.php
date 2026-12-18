@@ -68,6 +68,14 @@ class NotificationController extends Controller
         ]);
     }
 
+    /** Supprime toutes les notifications (?read=1 : seulement celles déjà lues). */
+    public function destroyAll(Request $request)
+    {
+        $count = $request->user()->notifications()->when($request->boolean('read'), fn ($q) => $q->whereNotNull('read_at'))->delete();
+
+        return response()->json(['message' => $count ? "{$count} notification" . ($count > 1 ? 's supprimées.' : ' supprimée.') : 'Rien à supprimer.']);
+    }
+
     public function destroy(Request $request, string $id)
     {
         $notification = $request->user()

@@ -21,7 +21,7 @@ class Settings
         'orders' => ['Commandes et réservations', 'Règles appliquées à chaque commande.'],
         'stock' => ['Stocks et pharmacies', 'Alertes de stock, péremptions et certification.'],
         'subscriptions' => ['Abonnements', 'Rappels et échéances des abonnements.'],
-        'telephony' => ['Téléphonie et CRM', 'Rappels des relances, enregistrements et durée de conservation des appels.'],
+        'telephony' => ['Téléphonie et CRM', 'Rappels des relances, modèles de messages WhatsApp et conservation du journal des appels.'],
         'security' => ['Sécurité du back-office', 'Sessions et protection contre les tentatives de connexion.'],
     ];
 
@@ -53,6 +53,8 @@ class Settings
         'delivery_enabled' => ['orders', 'Livraison à domicile proposée', 'bool', true, ['boolean'], true, 'Désactivée : seul le retrait en pharmacie est possible.'],
         'delivery_fee' => ['orders', 'Frais de livraison (FCFA)', 'int', 1000, ['integer', 'min:0', 'max:100000'], true, 'Ancien tarif unique. Sur PharmaConnect, les prix se règlent dans Livraisons → Services de livraison.'],
         'min_order_amount' => ['orders', 'Montant minimum d’une commande (FCFA)', 'int', 0, ['integer', 'min:0', 'max:10000000'], true, '0 : pas de minimum.'],
+        'sms_enabled' => ['orders', 'SMS aux clients', 'bool', true, ['boolean'], false, 'Commande disponible, en route (avec le code de remise), annulée, paiement confirmé. Nécessite un fournisseur de SMS (SMS_DRIVER).'],
+        'prescription_days' => ['orders', 'Conservation des ordonnances (jours)', 'int', 30, ['integer', 'min:1', 'max:365'], false, 'Après la remise ou l’annulation de la commande, la photo de l’ordonnance est effacée passé ce délai.'],
         'max_quantity_per_item' => ['orders', 'Quantité maximale par produit', 'int', 20, ['integer', 'min:1', 'max:1000'], true, 'Limite les réservations abusives d’un même médicament.'],
         'order_emails_enabled' => ['orders', 'E-mails de commande', 'bool', true, ['boolean'], false, 'Confirmation envoyée au client et à la pharmacie à chaque commande.'],
         // Stocks
@@ -66,9 +68,10 @@ class Settings
         // Sécurité
         // Téléphonie et CRM
         'crm_reminder_minutes' => ['telephony', 'Rappel d’une relance (minutes avant)', 'int', 30, ['integer', 'min:0', 'max:1440'], false, 'Notification envoyée au commercial avant l’heure prévue.'],
-        'call_recordings_enabled' => ['telephony', 'Accès aux enregistrements d’appels', 'bool', false, ['boolean'], false, 'À activer seulement si vos correspondants sont informés de l’enregistrement et que le cadre légal est validé.'],
-        'call_transcripts_enabled' => ['telephony', 'Conserver transcriptions et résumés', 'bool', false, ['boolean'], false, 'Même condition que les enregistrements. Nécessite une offre Ringover qui les fournit.'],
-        'call_media_days' => ['telephony', 'Conservation des enregistrements et transcriptions (jours)', 'int', 90, ['integer', 'min:1', 'max:730'], false, 'Passé ce délai, le back-office n’y donne plus accès.'],
+        'crm_partner_inactive_days' => ['telephony', 'Partenaire inactif après (jours)', 'int', 14, ['integer', 'min:3', 'max:90'], false, 'Sans commande, vente, mouvement de stock ni connexion pendant ce délai, le commercial est alerté et une relance est programmée.'],
+        'crm_whatsapp_presentation' => ['telephony', 'Message WhatsApp : présentation', 'text', "Bonjour {contact}, je suis {commercial} de PharmaConnect. Nous aidons les pharmacies de {ville} à recevoir des commandes en ligne et à suivre leur stock. Puis-je vous présenter la plateforme en quelques minutes ?", ['nullable', 'string', 'max:1000'], false, 'Modèle proposé sur la fiche. {pharmacie}, {contact}, {ville} et {commercial} sont remplacés automatiquement.'],
+        'crm_whatsapp_relance' => ['telephony', 'Message WhatsApp : relance', 'text', "Bonjour {contact}, c’est {commercial} de PharmaConnect. Je reviens vers vous au sujet de notre dernier échange. Avez-vous un moment cette semaine ?", ['nullable', 'string', 'max:1000'], false, 'Mêmes remplacements automatiques.'],
+        'crm_whatsapp_bienvenue' => ['telephony', 'Message WhatsApp : bienvenue', 'text', "Bienvenue sur PharmaConnect, {pharmacie} ! Je reste votre contact pour toute question. {commercial}", ['nullable', 'string', 'max:1000'], false, 'Pour une pharmacie qui vient de s’inscrire.'],
         'call_log_months' => ['telephony', 'Conservation du journal des appels (mois)', 'int', 24, ['integer', 'min:1', 'max:120'], false, 'Les appels plus anciens sont supprimés. Les comptes rendus restent dans les fiches commerciales.'],
         'backoffice_session_minutes' => ['security', 'Durée d’une session (minutes)', 'int', null, ['integer', 'min:15', 'max:1440'], false, 'Après ce délai, il faut se reconnecter au back-office.'],
         'backoffice_max_login_attempts' => ['security', 'Tentatives de connexion avant blocage', 'int', null, ['integer', 'min:3', 'max:20'], false, null],

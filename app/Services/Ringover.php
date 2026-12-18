@@ -155,17 +155,4 @@ class Ringover
     }
 
     /** Adresse d'un fichier Ringover : la clé d'API n'est envoyée à aucun autre domaine. */
-    public static function isRingoverUrl(?string $url): bool
-    {
-        $p = parse_url((string) $url);
-
-        return ($p['scheme'] ?? '') === 'https' && preg_match('/(^|\.)ringover\.com$/i', $p['host'] ?? '') === 1 && !isset($p['user']) && !isset($p['port']);
-    }
-
-    public static function download(string $url): Response
-    {
-        abort_unless(self::isRingoverUrl($url), 404);
-
-        return self::check(Http::withHeaders(['Authorization' => config('services.ringover.key')])->withOptions(['allow_redirects' => false])->connectTimeout(5)->timeout(60)->get($url));
-    }
 }

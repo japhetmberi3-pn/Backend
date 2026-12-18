@@ -115,7 +115,8 @@ class OrderReceiptPdf
             'price' => $money($i->price),
             'total' => $money($i->price * $i->quantity),
         ]);
-        $total = $order->items->sum(fn ($i) => $i->price * $i->quantity);
+        $discount = (float) ($order->discount ?? 0);
+        $total = max(0, $order->items->sum(fn ($i) => $i->price * $i->quantity) - $discount);
 
         $shops = $order->items->pluck('product.shop')->filter()->unique('id')->map(fn ($s) => [
             'name' => $s->name,
@@ -145,6 +146,8 @@ class OrderReceiptPdf
             'items' => $items,
             'units' => $order->items->sum('quantity'),
             'total' => $money($total),
+            'discount' => $discount > 0 ? '− ' . $money($discount) : null,
+            'promoCode' => $order->promo_code,
             'due' => $money($cancelled ? 0 : $total),
             'dueLabel' => $paid ? 'Montant payé' : ($cancelled ? 'Montant dû' : 'Reste à payer à la remise'),
             'deliveryDate' => $order->delivery_date

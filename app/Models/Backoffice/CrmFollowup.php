@@ -11,7 +11,7 @@ class CrmFollowup extends Model
 {
     protected $connection = 'backoffice';
 
-    public const TYPES = ['appel' => 'Appel', 'rendez_vous' => 'Rendez-vous', 'visite' => 'Visite', 'message' => 'E-mail ou message'];
+    public const TYPES = ['appel' => 'Appel', 'rendez_vous' => 'Rendez-vous', 'visite' => 'Visite', 'whatsapp' => 'WhatsApp', 'message' => 'E-mail ou SMS'];
 
     protected $guarded = ['id'];
 

@@ -31,6 +31,10 @@ class OrderController extends Controller
             'items.product.user:id,name,email,role,profile_photo',
             'items.product.shop',
         ])->latest();
+        // État de l'ordonnance (sans le fichier) pour les listes de la pharmacie et du client.
+        if (\Illuminate\Support\Facades\Schema::hasTable('order_prescriptions')) {
+            $query->with('prescription:id,order_id,status');
+        }
 
         // CLIENT
         if ($user->role === 'client') {
@@ -82,6 +86,9 @@ class OrderController extends Controller
         }
 
         $order->load($this->relationsFor($request->user()));
+        // Ordonnance : état seulement (le fichier se lit par /orders/{id}/prescription).
+        $order->setAttribute('awaiting_payment', $order->awaitingPayment());
+        $order->setAttribute('prescription_info', \Illuminate\Support\Facades\Schema::hasTable('order_prescriptions') ? $order->prescription()->first()?->summary() : null);
 
         // Livraison : le client voit son code de remise et son livreur (nom, téléphone).
         if ($order->user_id === $request->user()->id && $order->order_type === 'delivery') {
@@ -185,7 +192,7 @@ class OrderController extends Controller
      * Le client voit ses commandes, l'admin toutes, le vendeur celles
      * qui contiennent au moins un de ses produits.
      */
-    private function canView($user, Order $order): bool
+    public function canView($user, Order $order): bool
     {
         if ($user->role === 'client') {
             // Après 30 jours, une commande terminée sort de l'historique du client (PharmaConnect).
@@ -251,6 +258,14 @@ class OrderController extends Controller
      * Une erreur d'envoi ne fait jamais échouer la commande :
      * le mail est mis en attente puis renvoyé automatiquement.
      */
+    /** Nouvelle commande à traiter : e-mails, pharmacies, livraison. */
+    public function announce(Order $order): void
+    {
+        $this->sendOrderEmails($order);
+        $this->notifySellers($order);
+        rescue(fn () => \App\Services\Deliveries::placed($order), report: true);
+    }
+
     /** Chaque pharmacien concerné est prévenu de la nouvelle commande (cloche + appareil). */
     private function notifySellers(Order $order): void
     {
@@ -465,6 +480,9 @@ class OrderController extends Controller
             // Service de livraison choisi par le client (PharmaConnect)
             'delivery_method_id' => ['nullable', 'integer'],
 
+            // Code promo (facultatif), vérifié sur les articles de la commande.
+            'promo_code' => ['nullable', 'string', 'max:40'],
+
             'delivery_date' => [
                 'required_if:order_type,delivery',
                 'nullable',
@@ -500,6 +518,9 @@ class OrderController extends Controller
             return response()->json([
                 'message' => 'Aucun mode de paiement n’est disponible pour le moment.',
             ], 422);
+        }
+        if ($paymentMethod === 'mobile_money' && !\App\Services\Payments\MobileMoney::configured()) {
+            return response()->json(['message' => 'Le paiement Mobile Money n’est pas disponible pour le moment : choisissez un autre mode.'], 422);
         }
 
         // Service de livraison choisi (vérifié avant tout enregistrement).
@@ -670,15 +691,24 @@ class OrderController extends Controller
                     }
                 }
 
+                // Code promo : vérifié sur les articles enregistrés (prix du jour), ligne verrouillée.
+                if (filled($validated['promo_code'] ?? null)) {
+                    $subtotal = (float) $order->items()->sum(DB::raw('price * quantity'));
+                    $shopId = Product::whereIn('id', collect($items)->pluck('product_id'))->value('shop_id');
+                    [$promo, $discount] = \App\Models\PromoCode::check($validated['promo_code'], $client, $subtotal, $shopId, lock: true, exceptOrder: $order->id);
+                    $order->forceFill(['promo_code_id' => $promo->id, 'promo_code' => $promo->code, 'discount' => $discount])->saveQuietly();
+                }
+
                 return $order;
             });
 
             // =========================================================
             // E-MAILS (client, admin, vendeurs concernés)
             // =========================================================
-            $this->sendOrderEmails($order);
-            $this->notifySellers($order);
-            rescue(fn () => \App\Services\Deliveries::placed($order), report: true);
+            // Mobile Money : la pharmacie n'est prévenue qu'une fois le paiement reçu (MobileMoney::settle).
+            if (!$order->awaitingPayment()) {
+                $this->announce($order);
+            }
             rescue(fn () => UserHistoryController::orderPlaced($order), report: true);
 
             // =========================================================
@@ -694,6 +724,8 @@ class OrderController extends Controller
                 ]),
             ], 201);
 
+        } catch (\Illuminate\Validation\ValidationException $e) {
+            throw $e;
         } catch (\Throwable $e) {
 
             // Erreur métier 422 (déclenchée par abort(422, ...))

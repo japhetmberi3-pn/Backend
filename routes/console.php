@@ -24,6 +24,8 @@ Schedule::command('stock:report --app=pharmaconnect')->hourly()->withoutOverlapp
 
 // Réservations non confirmées après 48 h : annulées, stock libéré (cahier des charges §11).
 Schedule::command('reservations:expire --app=pharmaconnect')->everyFifteenMinutes()->withoutOverlapping();
+Schedule::command('payments:expire --app=pharmaconnect')->everyFiveMinutes()->withoutOverlapping();
+Schedule::command('prescriptions:purge --app=pharmaconnect')->dailyAt('02:20');
 
 // Certification PharmaConnect (50 produits en vente) : contrôle quotidien.
 Schedule::command('certifications:refresh')->dailyAt('03:00');
@@ -39,7 +41,14 @@ Schedule::command('history:purge --app=pharmaconnect')->dailyAt('02:40');
 // CRM commercial : rappel avant chaque relance, bilan des retards le matin (8 h à Brazzaville = 7 h UTC).
 Schedule::command('crm:remind')->everyFiveMinutes()->withoutOverlapping();
 Schedule::command('crm:remind --overdue')->dailyAt('07:00');
+Schedule::command('crm:partner-health')->dailyAt('06:30')->withoutOverlapping();
 
 // Téléphonie : appels dont le webhook s'est perdu, puis durées de conservation.
 Schedule::command('ringover:sync')->hourly()->withoutOverlapping();
 Schedule::command('calls:purge')->dailyAt('02:50');
+Schedule::command('calls:close-phoned')->hourly()->withoutOverlapping();
+
+// Exploitation : battement du planificateur, sauvegarde nocturne, surveillance.
+Schedule::call(fn () => \Illuminate\Support\Facades\Cache::forever('ops:scheduler_beat', now()->toIso8601String()))->everyMinute()->name('ops:beat');
+Schedule::command('backup:run')->dailyAt('01:30')->withoutOverlapping();
+Schedule::command('monitor:check --quiet-ok')->everyTenMinutes()->withoutOverlapping();

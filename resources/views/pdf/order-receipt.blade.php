@@ -107,6 +107,9 @@
         <td valign="top" width="50%">
             <table width="100%" style="border-collapse: collapse;">
                 <tr><td class="muted" style="padding:1mm 2mm">Articles</td><td class="r muted" style="padding:1mm 2mm">{{ $units }}</td></tr>
+                @if ($discount)
+                <tr><td class="muted" style="padding:1mm 2mm">Code promo {{ $promoCode }}</td><td class="r muted" style="padding:1mm 2mm">{{ $discount }}</td></tr>
+                @endif
                 <tr class="total"><td style="padding:2mm">Total</td><td class="r" style="padding:2mm">{{ $total }}</td></tr>
                 <tr class="{{ $paid ? 'due-paid' : 'due-pending' }}">
                     <td style="padding:2mm; font-weight:bold">{{ $dueLabel }}</td>

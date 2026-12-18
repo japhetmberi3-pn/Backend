@@ -77,6 +77,11 @@ class LogActivity
         'DELETE notifications/{id}',
         // Plusieurs événements par appel ; le journal des appels les garde déjà.
         'POST backoffice/webhooks/ringover',
+        'POST payments/webhook',
+        'GET health',
+        'GET backoffice/webhooks/pbx',
+        'POST backoffice/webhooks/pbx',
+        'GET backoffice/webhooks/pbx/lookup',
     ];
 
     public function handle(Request $request, Closure $next): Response

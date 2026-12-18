@@ -131,8 +131,8 @@ class Accounting
             ->join('orders', 'orders.id', '=', 'order_items.order_id')
             ->where('products.shop_id', $shopId)->where('orders.status', 'delivered')
             ->whereBetween('orders.updated_at', [$from, $end])
-            ->groupBy('orders.id', 'orders.tracking_number', 'orders.payment_method', 'orders.updated_at')
-            ->selectRaw('orders.id, orders.tracking_number, orders.payment_method, orders.updated_at, SUM(order_items.price * order_items.quantity) as total')
+            ->groupBy('orders.id', 'orders.tracking_number', 'orders.payment_method', 'orders.updated_at', 'orders.discount')
+            ->selectRaw('orders.id, orders.tracking_number, orders.payment_method, orders.updated_at, SUM(order_items.price * order_items.quantity) - orders.discount as total')
             ->get()
             ->map(function ($o) use ($accountFor) {
                 $account = $o->payment_method === 'cash_on_delivery' ? $accountFor('cash') : null;

@@ -29,6 +29,9 @@ Route::post('/reset-password', [AuthController::class, 'reset'])->middleware('th
 
 // Événements d'appel envoyés par Ringover : signature vérifiée dans le contrôleur, pas de session.
 Route::post('/webhooks/ringover', \App\Http\Controllers\Backoffice\RingoverWebhookController::class)->middleware('throttle:600,1,ringover-webhook');
+// Standard téléphonique de l'entreprise : jeton vérifié dans le contrôleur. GET pour les standards qui ne savent qu'appeler une adresse.
+Route::match(['get', 'post'], '/webhooks/pbx', [\App\Http\Controllers\Backoffice\PbxWebhookController::class, 'event'])->middleware('throttle:600,1,pbx-webhook');
+Route::get('/webhooks/pbx/lookup', [\App\Http\Controllers\Backoffice\PbxWebhookController::class, 'lookup'])->middleware('throttle:600,1,pbx-lookup');
 
 Route::middleware(['auth:sanctum', 'backoffice'])->group(function () {
     Route::get('/me', [AuthController::class, 'me']);
@@ -62,6 +65,13 @@ Route::middleware(['auth:sanctum', 'backoffice'])->group(function () {
     Route::get('/geocode', \App\Http\Controllers\GeocodeController::class)->middleware('throttle:20,1');
 
     // Pharmacies de garde (§14) : calendrier, publication sur le site.
+    Route::middleware('backoffice:promo.manage')->group(function () {
+        Route::get('/promo-codes', [\App\Http\Controllers\Backoffice\PromoCodeController::class, 'index']);
+        Route::post('/promo-codes', [\App\Http\Controllers\Backoffice\PromoCodeController::class, 'store']);
+        Route::patch('/promo-codes/{promoCode}', [\App\Http\Controllers\Backoffice\PromoCodeController::class, 'update']);
+        Route::delete('/promo-codes/{promoCode}', [\App\Http\Controllers\Backoffice\PromoCodeController::class, 'destroy']);
+    });
+
     Route::middleware('backoffice:duty.manage')->group(function () {
         Route::get('/duty', [\App\Http\Controllers\Backoffice\DutyController::class, 'index']);
         Route::post('/duty', [\App\Http\Controllers\Backoffice\DutyController::class, 'store']);
@@ -154,12 +164,14 @@ Route::middleware(['auth:sanctum', 'backoffice'])->group(function () {
             Route::get('/followups', 'followups');
             Route::get('/accounts', 'index');
             Route::get('/accounts/{account}', 'show')->whereNumber('account');
+            Route::get('/accounts/export', 'export')->middleware('throttle:10,1,bo-crm-export');
         });
         Route::middleware('backoffice:crm.manage')->group(function () {
             Route::post('/accounts', 'store');
             Route::patch('/accounts/{account}', 'update')->whereNumber('account');
             Route::post('/accounts/{account}/stage', 'stage')->whereNumber('account');
             Route::post('/accounts/{account}/activities', 'storeActivity')->whereNumber('account');
+            Route::post('/accounts/{account}/whatsapp', 'whatsapp')->whereNumber('account')->middleware('throttle:60,1,bo-crm-whatsapp');
             Route::post('/accounts/{account}/followups', 'storeFollowup')->whereNumber('account');
             Route::patch('/followups/{followup}', 'updateFollowup')->whereNumber('followup');
             Route::post('/followups/{followup}/complete', 'completeFollowup')->whereNumber('followup');
@@ -168,6 +180,8 @@ Route::middleware(['auth:sanctum', 'backoffice'])->group(function () {
             Route::post('/accounts/{account}/assign', 'assign')->whereNumber('account');
             Route::post('/accounts/{account}/archive', 'archive')->whereNumber('account');
             Route::post('/import-pharmacies', 'importShops')->middleware('throttle:10,1,bo-crm-import');
+            Route::post('/import/preview', 'importPreview')->middleware('throttle:30,1,bo-crm-file');
+            Route::post('/import', 'import')->middleware('throttle:10,1,bo-crm-file-import');
         });
     });
 
@@ -182,7 +196,6 @@ Route::middleware(['auth:sanctum', 'backoffice'])->group(function () {
             Route::post('/{call}/link', 'link')->whereNumber('call')->middleware('backoffice:crm.manage');
             Route::post('/{call}/handled', 'handled')->whereNumber('call');
             Route::post('/{call}/ticket', 'ticket')->whereNumber('call')->middleware('backoffice:support.manage');
-            Route::get('/{call}/recording', 'recording')->whereNumber('call')->middleware(['backoffice:calls.recordings', 'throttle:30,1,bo-recording']);
         });
         Route::middleware('backoffice:calls.configure')->prefix('telephony')->group(function () {
             Route::get('/', 'configuration');

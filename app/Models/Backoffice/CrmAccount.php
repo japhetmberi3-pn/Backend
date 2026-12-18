@@ -26,11 +26,13 @@ class CrmAccount extends Model
     /** Étapes où l'on attend encore une action du commercial. */
     public const OPEN_STAGES = ['nouveau', 'contacte', 'presentation', 'negociation', 'accepte'];
 
+    public const HEALTH = ['actif' => 'Active', 'en_baisse' => 'En baisse', 'inactif' => 'Inactive'];
+
     public const SOURCES = ['terrain' => 'Visite de terrain', 'telephone' => 'Appel', 'recommandation' => 'Recommandation', 'site' => 'Site ou e-mail', 'reseaux' => 'Réseaux sociaux', 'evenement' => 'Événement', 'autre' => 'Autre'];
 
     protected $guarded = ['id'];
 
-    protected $casts = ['stage_changed_at' => 'datetime', 'integrated_at' => 'date:Y-m-d', 'last_contact_at' => 'datetime', 'archived_at' => 'datetime'];
+    protected $casts = ['stage_changed_at' => 'datetime', 'integrated_at' => 'date:Y-m-d', 'last_contact_at' => 'datetime', 'archived_at' => 'datetime', 'activity_at' => 'datetime', 'health_checked_at' => 'datetime', 'health_alerted_at' => 'datetime'];
 
     protected static function booted(): void
     {

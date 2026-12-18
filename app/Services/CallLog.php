@@ -10,7 +10,7 @@ use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 
 /**
- * Journal des appels, alimenté par les webhooks Ringover (et par la synchronisation horaire).
+ * Journal des appels : webhooks Ringover (et synchronisation horaire), standard téléphonique, téléphone de l'appareil.
  * Les événements peuvent arriver deux fois ou dans le désordre : chaque traitement est rejouable.
  */
 class CallLog
@@ -27,9 +27,17 @@ class CallLog
 
         return match ($event['resource'] ?? null) {
             'call' => in_array($name, ['ringing', 'answered', 'hangup', 'missed', 'voicemail'], true) && self::apply($callId, $name, $data),
-            'aftercall' => self::afterCall($callId, $name, $data),
             default => false,
         };
+    }
+
+    /**
+     * Événement d'un autre fournisseur (standard téléphonique), déjà traduit :
+     * numéros normalisés, collaborateur dans « staff_user_id », source dans « source ».
+     */
+    public static function record(string $callId, string $event, array $d): bool
+    {
+        return in_array($event, ['ringing', 'answered', 'hangup', 'missed', 'voicemail'], true) && self::apply($callId, $event, $d);
     }
 
     private static function apply(string $callId, string $event, array $d): bool
@@ -41,7 +49,7 @@ class CallLog
 
         [$call, $before] = DB::connection('backoffice')->transaction(function () use ($callId, $event, $d) {
             $inbound = in_array($d['direction'] ?? 'inbound', ['inbound', 'in'], true);
-            $call = RingoverCall::createOrFirst(['call_id' => $callId], ['direction' => $inbound ? 'inbound' : 'outbound', 'status' => 'ringing', 'started_at' => self::time($d['start_time'] ?? null) ?? now()]);
+            $call = RingoverCall::createOrFirst(['call_id' => $callId], ['source' => $d['source'] ?? 'ringover', 'direction' => $inbound ? 'inbound' : 'outbound', 'status' => 'ringing', 'started_at' => self::time($d['start_time'] ?? null) ?? now()]);
             $call = RingoverCall::whereKey($call->id)->lockForUpdate()->first();
             $before = $call->status;
 
@@ -54,6 +62,9 @@ class CallLog
                 $call->fill(CallDirectory::identify($call->contact_number));
             }
             // Celui qui décroche l'emporte sur celui dont le poste a sonné.
+            if (!empty($d['staff_user_id']) && ($event === 'answered' || !$call->staff_user_id)) {
+                $call->staff_user_id = (int) $d['staff_user_id'];
+            }
             if (!empty($d['user_id']) && ($event === 'answered' || !$call->ringover_user_id)) {
                 $call->ringover_user_id = (int) $d['user_id'];
                 $call->staff_user_id = self::staffId((int) $d['user_id'], $d['user']['email'] ?? null) ?? ($event === 'answered' ? null : $call->staff_user_id);
@@ -101,7 +112,7 @@ class CallLog
     }
 
     /** Suites d'un appel qui vient de se terminer : historique de la fiche, rappel, notification. */
-    private static function settled(RingoverCall $call, string $before): void
+    public static function settled(RingoverCall $call, string $before): void
     {
         $missed = in_array($call->status, RingoverCall::MISSED, true);
         if (in_array($call->status, ['ringing', 'answered'], true)) {
@@ -134,19 +145,6 @@ class CallLog
         }
     }
 
-    /** Enregistrement, transcription, résumé : gardés seulement si le paramètre correspondant est activé. */
-    private static function afterCall(string $callId, string $event, array $d): bool
-    {
-        $values = match (true) {
-            $event === 'record_available' && Settings::bool('call_recordings_enabled') && Ringover::isRingoverUrl($d['private_record_link'] ?? null) => ['record_url' => $d['private_record_link']],
-            $event === 'transcription_available' && Settings::bool('call_transcripts_enabled') && !empty($d['transcription']) => ['transcription' => (string) $d['transcription']],
-            $event === 'summary_available' && Settings::bool('call_transcripts_enabled') && !empty($d['summary']) => ['summary' => (string) $d['summary']],
-            default => null,
-        };
-
-        return $values !== null && RingoverCall::where('call_id', $callId)->update($values) > 0;
-    }
-
     /** Appel lancé depuis le back-office : visible tout de suite, complété ensuite par les webhooks. */
     public static function dialed(string $callId, StaffUser $by, string $number): RingoverCall
     {
@@ -154,6 +152,38 @@ class CallLog
             'direction' => 'outbound', 'to_number' => $number, 'contact_number' => $number, 'from_number' => $by->ringover_number,
             'staff_user_id' => $by->id, 'ringover_user_id' => $by->ringover_user_id, ...CallDirectory::identify($number),
         ] + (RingoverCall::where('call_id', $callId)->exists() ? [] : ['status' => 'ringing', 'started_at' => now()]));
+    }
+
+    /** Appel composé avec le téléphone de l'appareil : rien ne nous en dira plus, le compte rendu le clôturera. */
+    public static function phoned(StaffUser $by, string $number): RingoverCall
+    {
+        return RingoverCall::create([
+            'call_id' => 'phone:' . \Illuminate\Support\Str::uuid(), 'source' => 'phone', 'direction' => 'outbound', 'status' => 'answered',
+            'to_number' => $number, 'contact_number' => $number, 'staff_user_id' => $by->id, 'started_at' => now(), 'answered_at' => now(),
+            ...CallDirectory::identify($number),
+        ]);
+    }
+
+    /** Fin d'un appel passé avec le téléphone de l'appareil, d'après le compte rendu. */
+    public static function hangUpPhoned(RingoverCall $call, ?string $outcome): void
+    {
+        if ($call->source !== 'phone' || $call->ended_at) {
+            return;
+        }
+        $call->update(['ended_at' => now(), 'status' => $outcome === 'sans_reponse' ? 'no_answer' : 'completed']);
+        self::settled($call, 'answered');
+    }
+
+    /** Appels au téléphone de l'appareil jamais clôturés : terminés au bout de 3 heures. */
+    public static function closeStalePhoned(): int
+    {
+        $n = 0;
+        foreach (RingoverCall::where('source', 'phone')->whereNull('ended_at')->where('started_at', '<', now()->subHours(3))->get() as $call) {
+            self::hangUpPhoned($call, null);
+            $n++;
+        }
+
+        return $n;
     }
 
     /**

@@ -11,7 +11,7 @@ class CrmActivity extends Model
     protected $connection = 'backoffice';
 
     /** Types saisis par le commercial. « etape », « attribution » et « creation » sont ajoutés par le système. */
-    public const TYPES = ['appel' => 'Appel', 'visite' => 'Visite', 'rendez_vous' => 'Rendez-vous', 'presentation' => 'Présentation', 'message' => 'E-mail ou message', 'note' => 'Note'];
+    public const TYPES = ['appel' => 'Appel', 'visite' => 'Visite', 'rendez_vous' => 'Rendez-vous', 'presentation' => 'Présentation', 'whatsapp' => 'WhatsApp', 'message' => 'E-mail ou SMS', 'note' => 'Note'];
 
     /** Résultat d'une prise de contact. */
     public const OUTCOMES = ['joint' => 'Contact abouti', 'interesse' => 'Intéressé', 'a_rappeler' => 'À rappeler', 'pas_interesse' => 'Pas intéressé', 'sans_reponse' => 'Sans réponse'];

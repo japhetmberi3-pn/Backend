@@ -30,6 +30,9 @@ use Illuminate\Support\Facades\Route;
 |--------------------------------------------------------------------------
 */
 
+// Santé de la plateforme, pour un service de surveillance externe.
+Route::get('/health', \App\Http\Controllers\HealthController::class)->middleware('throttle:60,1');
+
 // Pixel de suivi d'ouverture des e-mails (chargé par la messagerie du destinataire).
 Route::get('/emails/{token}/open.gif', [EmailTrackingController::class, 'open'])
     ->where('token', '[A-Za-z0-9]{48}')
@@ -108,6 +111,9 @@ Route::post('/feedback', [FeedbackController::class, 'store'])->middleware('thro
 Route::get('/receipts/{order}', [OrderController::class, 'signedReceipt'])
     ->middleware(['signed', 'throttle:30,1'])
     ->name('orders.receipt.signed');
+
+// Notifications du fournisseur de paiement Mobile Money (signature vérifiée dans le contrôleur).
+Route::post('/payments/webhook', [\App\Http\Controllers\PaymentController::class, 'webhook'])->middleware('throttle:300,1');
 
 Route::middleware(['auth:sanctum', 'last.seen'])->group(function () {
 
@@ -332,6 +338,18 @@ Route::middleware(['auth:sanctum', 'last.seen'])->group(function () {
         [OrderController::class, 'updateStatus']
     );
 
+    // Paiement Mobile Money de sa commande, puis suivi pendant la validation sur le téléphone.
+    Route::post('/orders/{order}/pay', [\App\Http\Controllers\PaymentController::class, 'pay'])->middleware('throttle:10,1');
+    Route::get('/orders/{order}/payment', [\App\Http\Controllers\PaymentController::class, 'status'])->middleware('throttle:120,1');
+    Route::post('/orders/{order}/payment/simulate', [\App\Http\Controllers\PaymentController::class, 'simulate'])->middleware('throttle:20,1');
+
+    Route::post('/promo-codes/check', [\App\Http\Controllers\PromoCodeController::class, 'check'])->middleware('throttle:20,1');
+
+    // Ordonnance jointe à la commande (donnée de santé : lue par le client, la pharmacie et l'administration).
+    Route::post('/orders/{order}/prescription', [\App\Http\Controllers\PrescriptionController::class, 'store'])->middleware('throttle:10,1');
+    Route::get('/orders/{order}/prescription', [\App\Http\Controllers\PrescriptionController::class, 'show'])->middleware('throttle:60,1');
+    Route::patch('/orders/{order}/prescription', [\App\Http\Controllers\PrescriptionController::class, 'review'])->middleware('throttle:30,1');
+
 
     /*
     |--------------------------------------------------------------------------
@@ -357,6 +375,8 @@ Route::middleware(['auth:sanctum', 'last.seen'])->group(function () {
         '/notifications/read-all',
         [NotificationController::class, 'markAllAsRead']
     );
+
+    Route::delete('/notifications', [NotificationController::class, 'destroyAll']);
 
     Route::delete(
         '/notifications/{id}',

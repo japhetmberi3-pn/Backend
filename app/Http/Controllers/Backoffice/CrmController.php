@@ -11,14 +11,18 @@ use App\Models\Backoffice\StaffUser;
 use App\Models\Shop;
 use App\Models\SupportTicket;
 use App\Services\Crm;
+use App\Services\CrmImport;
 use App\Services\CrmStats;
+use App\Services\Settings;
 use App\Services\StaffNotifier;
 use App\Support\PhoneNumber;
+use App\Support\Spreadsheet;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
+use Symfony\Component\HttpFoundation\StreamedResponse;
 
 /**
  * CRM commercial : prospects, pharmacies partenaires, étapes, échanges et relances.
@@ -33,6 +37,9 @@ class CrmController extends Controller
             'stages' => CrmAccount::STAGES, 'sources' => CrmAccount::SOURCES,
             'activity_types' => CrmActivity::TYPES, 'outcomes' => CrmActivity::OUTCOMES, 'followup_types' => CrmFollowup::TYPES,
             'staff' => $request->user()->hasPermission('crm.supervise') ? $this->salespeople()->map->only(['id', 'name'])->values() : [],
+            'whatsapp_templates' => collect(['presentation' => 'Présentation', 'relance' => 'Relance', 'bienvenue' => 'Bienvenue'])
+                ->map(fn ($label, $key) => ['key' => $key, 'label' => $label, 'text' => (string) Settings::get("crm_whatsapp_{$key}")])
+                ->filter(fn ($t) => $t['text'] !== '')->values(),
         ]);
     }
 
@@ -42,7 +49,7 @@ class CrmController extends Controller
             'q' => ['nullable', 'string', 'max:100'],
             'stage' => ['nullable', Rule::in(array_keys(CrmAccount::STAGES))],
             'kind' => ['nullable', Rule::in(['prospects', 'partners'])],
-            'attention' => ['nullable', Rule::in(['no_response', 'unplanned', 'overdue'])],
+            'attention' => ['nullable', Rule::in(['no_response', 'unplanned', 'overdue', 'at_risk'])],
             'owner' => ['nullable', 'string', 'regex:/^(none|\d+)$/'],
             'archived' => ['nullable', 'boolean'],
             'per_page' => ['nullable', 'integer', 'min:5', 'max:100'],
@@ -84,6 +91,7 @@ class CrmController extends Controller
                 'no_response' => $q->where('unanswered_count', '>', 0)->whereIn('stage', CrmAccount::OPEN_STAGES),
                 'unplanned' => $q->whereIn('stage', CrmAccount::OPEN_STAGES)->whereDoesntHave('followups', fn ($f) => $f->where('status', 'pending')),
                 'overdue' => $q->whereHas('followups', fn ($f) => $f->where('status', 'pending')->where('due_at', '<', now())),
+                'at_risk' => $q->whereIn('health', ['en_baisse', 'inactif']),
             });
     }
 
@@ -100,6 +108,8 @@ class CrmController extends Controller
                 ...$a->only(['contact_role', 'phone2', 'email', 'address', 'neighborhood', 'source', 'observations', 'closed_reason', 'created_at', 'archived_at']),
                 'integrated_at' => $a->integrated_at?->toDateString(),
             ],
+            // Activité en direct sur la plateforme (la liste garde le calcul de la nuit).
+            'activity' => $a->shop_id ? \App\Services\PartnerHealth::forShop($a->shop_id) : null,
             'shop' => $shop?->only(['id', 'name', 'account_status', 'verification_status']),
             'activities' => $a->activities()->with('call')->latest('occurred_at')->latest('id')->limit(100)->get()->map(fn ($x) => [
                 ...$x->only(['id', 'type', 'outcome', 'body', 'meta', 'occurred_at', 'staff_name']),
@@ -212,6 +222,25 @@ class CrmController extends Controller
         return response()->json(['message' => 'Échange enregistré.'], 201);
     }
 
+    /**
+     * Message WhatsApp ouvert depuis la fiche : noté dans l'historique. Ce n'est pas encore un contact
+     * abouti ; la réponse de la pharmacie s'ajoute avec « Nouvel échange » (type WhatsApp).
+     */
+    public function whatsapp(Request $request, int $account): JsonResponse
+    {
+        $a = $this->find($request, $account);
+        $data = $request->validate(['message' => ['nullable', 'string', 'max:2000'], 'number' => ['required', 'string', 'max:30']]);
+        $number = PhoneNumber::normalize($data['number']);
+        abort_unless($number && in_array($number, [$a->phone_e164, $a->phone2_e164], true), 422, 'Ce numéro n’est pas celui de la fiche.');
+        $me = $request->user();
+        $a->activities()->create([
+            'type' => 'whatsapp', 'body' => $data['message'] ?? null, 'meta' => ['sent' => true, 'to' => $number],
+            'staff_user_id' => $me->id, 'staff_name' => $me->name, 'occurred_at' => now(),
+        ]);
+
+        return response()->json(['message' => null], 201);
+    }
+
     /* ---------- Relances ---------- */
 
     public function followups(Request $request): JsonResponse
@@ -313,6 +342,89 @@ class CrmController extends Controller
         return response()->json(['message' => $n ? "{$n} fiche(s) partenaire(s) créée(s)." : 'Toutes les pharmacies inscrites ont déjà leur fiche.']);
     }
 
+    /* ---------- Import et export ---------- */
+
+    /** Aperçu d'un fichier de pharmacies : rien n'est créé. */
+    public function importPreview(Request $request): JsonResponse
+    {
+        $analysis = $this->analyseFile($request);
+
+        return response()->json([...$analysis, 'rows' => array_slice($analysis['rows'], 0, 300)]);
+    }
+
+    /** Crée les fiches nouvelles du fichier (le même que pour l'aperçu). */
+    public function import(Request $request): JsonResponse
+    {
+        $data = $request->validate([
+            'owner_id' => ['nullable', 'integer'],
+            'source' => ['nullable', Rule::in(array_keys(CrmAccount::SOURCES))],
+        ]);
+        $owner = !empty($data['owner_id']) ? $this->salesperson((int) $data['owner_id']) : null;
+        $analysis = $this->analyseFile($request);
+        abort_unless($analysis['counts']['new'], 422, 'Aucune nouvelle pharmacie dans ce fichier.');
+        $n = \Illuminate\Support\Facades\DB::connection('backoffice')->transaction(fn () => CrmImport::apply($analysis, $owner?->id, $data['source'] ?? null, $request->user()));
+        StaffAuditLog::record('crm.imported', null, null, ['fiches créées' => $n, 'doublons ignorés' => $analysis['counts']['duplicate'], 'lignes en erreur' => $analysis['counts']['error']]);
+        if ($owner && $owner->id !== $request->user()->id) {
+            StaffNotifier::toStaff($owner->id, 'crm', 'Nouvelles fiches à suivre', "{$n} pharmacie(s) importée(s)", '/admin/crm?tab=prospects');
+        }
+
+        return response()->json(['message' => "{$n} fiche(s) créée(s).", 'created' => $n]);
+    }
+
+    /** Portefeuille au format Excel (CSV « ; », UTF-8 avec BOM), avec les filtres de la liste. */
+    public function export(Request $request): StreamedResponse
+    {
+        $v = $request->validate([
+            'q' => ['nullable', 'string', 'max:100'],
+            'stage' => ['nullable', Rule::in(array_keys(CrmAccount::STAGES))],
+            'kind' => ['nullable', Rule::in(['prospects', 'partners'])],
+            'attention' => ['nullable', Rule::in(['no_response', 'unplanned', 'overdue', 'at_risk'])],
+            'owner' => ['nullable', 'string', 'regex:/^(none|\d+)$/'],
+            'archived' => ['nullable', 'boolean'],
+        ]);
+        $query = $this->filtered($request, $v)->with('owner:id,name')->withMin(['followups as next_followup_at' => fn ($q) => $q->where('status', 'pending')], 'due_at')->orderBy('name');
+        StaffAuditLog::record('crm.exported', null, null, ['fiches' => (clone $query)->count()]);
+        // Numéro congolais au format national (06 123 45 67) : Excel le garde comme du texte.
+        $tel = fn (?string $e164, ?string $raw) => $e164 && str_starts_with($e164, '242') ? substr(PhoneNumber::display($e164), 5) : (PhoneNumber::display($e164) ?? $raw);
+        $fmt = fn ($d) => $d ? Carbon::parse($d, 'UTC')->timezone('Africa/Brazzaville')->format('d/m/Y') : '';
+
+        return response()->streamDownload(function () use ($query, $fmt, $tel) {
+            $out = fopen('php://output', 'w');
+            fwrite($out, "\xEF\xBB\xBF");
+            fputcsv($out, ['Nom', 'Étape', 'Commercial', 'Téléphone', 'Téléphone 2', 'E-mail', 'Contact', 'Fonction', 'Adresse', 'Quartier', 'Ville', 'Origine', 'Dernier contact', 'Prochaine relance', 'Ajoutée le', 'Observations'], ';', '"', '');
+            $query->chunk(500, function ($rows) use ($out, $fmt, $tel) {
+                foreach ($rows as $a) {
+                    // Une cellule qui commence par = + - @ serait lue comme une formule par Excel.
+                    $cell = fn ($v) => is_string($v) && preg_match('/^[=+\-@\t\r]/', $v) ? "'{$v}" : $v;
+                    fputcsv($out, array_map($cell, [
+                        $a->name, CrmAccount::STAGES[$a->stage] ?? $a->stage, $a->owner?->name, $tel($a->phone_e164, $a->phone), $tel($a->phone2_e164, $a->phone2),
+                        $a->email, $a->contact_name, $a->contact_role, $a->address, $a->neighborhood, $a->city, CrmAccount::SOURCES[$a->source] ?? '',
+                        $fmt($a->last_contact_at), $fmt($a->next_followup_at), $fmt($a->created_at), $a->observations,
+                    ]), ';', '"', '');
+                }
+            });
+            fclose($out);
+        }, 'crm-pharmacies-' . now()->format('Y-m-d') . '.csv', ['Content-Type' => 'text/csv; charset=UTF-8']);
+    }
+
+    private function analyseFile(Request $request): array
+    {
+        $request->validate(['file' => ['required', 'file', 'max:5120', 'extensions:xlsx,csv,txt']], [
+            'file.extensions' => 'Choisissez un fichier Excel (.xlsx) ou CSV.', 'file.max' => 'Fichier trop lourd : 5 Mo au maximum.',
+        ]);
+        $file = $request->file('file');
+        $ext = strtolower($file->getClientOriginalExtension());
+        abort_unless(in_array($ext, ['xlsx', 'csv', 'txt'], true), 422, 'Choisissez un fichier Excel (.xlsx) ou CSV. Un ancien fichier .xls doit être réenregistré en .xlsx.');
+        try {
+            $rows = Spreadsheet::read($file->getRealPath(), $ext, CrmImport::MAX_ROWS + 1);
+        } catch (\RuntimeException $e) {
+            abort(422, $e->getMessage());
+        }
+        abort_if(count($rows) < 2, 422, 'Le fichier est vide : il faut une ligne de titres puis une ligne par pharmacie.');
+
+        return CrmImport::analyse($rows, $request->user()->hasPermission('crm.supervise'));
+    }
+
     /* ---------- Outils ---------- */
 
     public static function nextRules(): array
@@ -409,7 +521,7 @@ class CrmController extends Controller
     private function row(CrmAccount $a): array
     {
         return [
-            ...$a->only(['id', 'shop_id', 'name', 'stage', 'stage_changed_at', 'contact_name', 'phone', 'phone_e164', 'city', 'last_contact_at', 'unanswered_count']),
+            ...$a->only(['id', 'shop_id', 'name', 'stage', 'stage_changed_at', 'contact_name', 'phone', 'phone_e164', 'city', 'last_contact_at', 'unanswered_count', 'health', 'activity_at']),
             'owner' => $a->owner?->only(['id', 'name']),
             'next_followup_at' => $a->next_followup_at ? Carbon::parse($a->next_followup_at, 'UTC') : null,
         ];

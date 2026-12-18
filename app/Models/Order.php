@@ -98,6 +98,17 @@ class Order extends Model
             || $this->updated_at->gte(now()->subDays(self::CLIENT_HISTORY_DAYS));
     }
 
+    public function payments()
+    {
+        return $this->hasMany(Payment::class);
+    }
+
+    /** Commande à payer en ligne dont le paiement n'est pas (encore) reçu. */
+    public function awaitingPayment(): bool
+    {
+        return $this->payment_method === 'mobile_money' && $this->payment_status !== 'paid';
+    }
+
     private const TRACKING_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
 
     protected static function booted(): void
@@ -113,6 +124,14 @@ class Order extends Model
             }
         });
 
+        // Mobile Money : tant que le paiement n'est pas reçu, la commande ne peut être que refusée ou annulée,
+        // quel que soit l'écran (site, officine, back-office).
+        static::updating(function (Order $order) {
+            if ($order->isDirty('status') && in_array($order->status, ['confirmed', 'preparing', 'shipped', 'delivered'], true) && $order->awaitingPayment()) {
+                abort(422, 'Paiement Mobile Money pas encore reçu : la commande ne peut pas être confirmée.');
+            }
+        });
+
         // Le client est prévenu à chaque changement de statut (cloche + notification sur l'appareil),
         // quel que soit l'écran qui le change (site, back-office, expiration automatique).
         static::updated(function (Order $order) {
@@ -120,6 +139,12 @@ class Order extends Model
             $self = $actor instanceof \App\Models\User && $actor->id === $order->user_id; // le client a agi lui-même
             if (!$self && $order->wasChanged('status') && isset(\App\Notifications\OrderStatusNotification::MESSAGES[$order->status])) {
                 rescue(fn () => $order->user?->notify(new \App\Notifications\OrderStatusNotification($order)), report: true);
+            }
+            // SMS (PharmaConnect) : après la réponse pour un écran, tout de suite pour une tâche planifiée.
+            if ($order->wasChanged('status')) {
+                $copy = clone $order;
+                $send = fn () => rescue(fn () => \App\Services\Sms\Sms::orderChanged($copy), report: true);
+                app()->runningInConsole() ? $send() : dispatch($send)->afterResponse();
             }
         });
     }
@@ -150,7 +175,12 @@ class Order extends Model
         return $this->belongsTo(User::class);
     }
 
-    public function items(): HasMany
+    public function prescription(): \Illuminate\Database\Eloquent\Relations\HasOne
+    {
+        return $this->hasOne(OrderPrescription::class);
+    }
+
+        public function items(): HasMany
     {
         return $this->hasMany(OrderItem::class);
     }

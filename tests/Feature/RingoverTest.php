@@ -7,11 +7,9 @@ use App\Models\Backoffice\CrmActivity;
 use App\Models\Backoffice\CrmFollowup;
 use App\Models\Backoffice\RingoverCall;
 use App\Models\Backoffice\Role;
-use App\Models\Backoffice\StaffAuditLog;
 use App\Models\Backoffice\StaffNotification;
 use App\Models\Backoffice\StaffUser;
 use App\Models\SupportTicket;
-use App\Services\Settings;
 use App\Support\AppContext;
 use Illuminate\Support\Facades\Http;
 use Tests\CreatesShopData;
@@ -219,48 +217,30 @@ class RingoverTest extends PharmaTestCase
         Http::fake(['public-api.ringover.com/v2/callback' => Http::response('{"call_id":9223372036854775809,"channel_id":1}')]);
         $alice = $this->member('commercial');
         $h = $this->login($alice);
-        $this->req('POST', '/calls/dial', ['number' => '06 123 45 67'], $h)->assertUnprocessable(); // pas de ligne reliée
+        // Pas de ligne reliée : appel avec le téléphone de l'appareil, noté dans le journal.
+        $this->req('POST', '/calls/dial', ['number' => '06 123 45 67'], $h)->assertCreated()->assertJsonPath('mode', 'phone');
         Http::assertNothingSent();
+        RingoverCall::query()->delete();
 
         $alice->update(['ringover_user_id' => 77, 'ringover_number' => '242222810000']);
         $this->req('POST', '/calls/dial', ['number' => 'abc'], $h)->assertUnprocessable();
-        $this->req('POST', '/calls/dial', ['number' => '06 123 45 67'], $h)->assertCreated();
+        $this->req('POST', '/calls/dial', ['number' => '06 123 45 67'], $h)->assertCreated()->assertJsonPath('mode', 'ringover');
         Http::assertSent(fn ($r) => $r->hasHeader('Authorization', 'cle-api-secrete') && $r['to_number'] === 242061234567 && $r['from_number'] === 242222810000);
         $this->assertSame(['9223372036854775809', $alice->id, 'outbound'], array_values(RingoverCall::sole()->only(['call_id', 'staff_user_id', 'direction'])));
         $this->req('POST', '/calls/dial', ['number' => '06 123 45 67'], $this->login($this->member('finance')))->assertForbidden();
     }
 
-    public function test_enregistrements_coupes_par_defaut_et_acces_restreint(): void
+    public function test_aucun_enregistrement_garde_et_conservation_du_journal(): void
     {
-        $link = 'https://cdn.ringover.com/v2/public/download/types/records/1/a';
-        $this->event('hangup', ['duration_in_seconds' => 30, 'record' => 'https://cdn.ringover.com/public.mp3']);
-        $after = fn () => $this->event('record_available', ['private_record_link' => $link, 'record_link' => 'https://cdn.ringover.com/public.mp3'], 'aftercall');
-        $after();
+        $this->event('hangup', ['duration_in_seconds' => 30]);
+        $this->event('record_available', ['private_record_link' => 'https://cdn.ringover.com/v2/public/download/types/records/1/a'], 'aftercall');
         $this->event('summary_available', ['summary' => 'Résumé'], 'aftercall');
-        $this->assertSame([null, null], [RingoverCall::sole()->record_url, RingoverCall::sole()->summary]);
+        $this->assertSame(['completed'], RingoverCall::pluck('status')->all());
+        $this->assertArrayNotHasKey('record_url', RingoverCall::sole()->getAttributes());
 
-        Settings::put(['call_recordings_enabled' => true, 'call_transcripts_enabled' => true]);
-        $this->event('record_available', ['private_record_link' => 'https://ringover.com.pirate.test/x'], 'aftercall');
-        $this->assertNull(RingoverCall::sole()->record_url, 'la clé d’API ne part jamais vers un autre domaine');
-        $after();
-        $this->event('summary_available', ['summary' => 'Résumé'], 'aftercall');
-        Http::fake([$link => Http::response('audio')]);
-        $id = RingoverCall::sole()->id;
-
-        $sup = $this->login($this->member('support'));
-        $this->req('GET', "/calls/{$id}", [], $sup)->assertOk()->assertJsonPath('call.has_recording', false)->assertJsonPath('call.summary', null)->assertDontSee('cdn.ringover.com');
-        $this->req('GET', "/calls/{$id}/recording", [], $sup)->assertForbidden();
-        $adm = $this->login($this->member('admin_general'));
-        $this->req('GET', "/calls/{$id}", [], $adm)->assertJsonPath('call.has_recording', true)->assertJsonPath('call.summary', 'Résumé')->assertDontSee('cdn.ringover.com');
-        $this->assertSame('audio', $this->req('GET', "/calls/{$id}/recording", [], $adm)->assertOk()->getContent());
-        $this->assertTrue(StaffAuditLog::where('action', 'call.recording_played')->exists());
-
-        // Durées de conservation.
-        $this->travel(91)->days();
-        $this->artisan('calls:purge')->assertSuccessful();
-        $this->assertSame([null, null], [RingoverCall::sole()->record_url, RingoverCall::sole()->summary]);
         $this->travel(24)->months();
-        $this->artisan('calls:purge');
+        $this->travel(1)->days();
+        $this->artisan('calls:purge')->assertSuccessful();
         $this->assertSame(0, RingoverCall::count());
     }
 

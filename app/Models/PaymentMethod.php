@@ -32,7 +32,13 @@ class PaymentMethod extends Model
         return $query->where('enabled', true)->orderBy('position');
     }
 
-    public function auditLabel(): string
+    /** Mobile Money n'est « à venir » que tant qu'aucun fournisseur de paiement n'est branché. */
+    public function getComingSoonAttribute($value): bool
+    {
+        return $this->code === 'mobile_money' ? !\App\Services\Payments\MobileMoney::configured() : (bool) $value;
+    }
+
+        public function auditLabel(): string
     {
         return 'Mode de paiement « ' . $this->name . ' »';
     }
